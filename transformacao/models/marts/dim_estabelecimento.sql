@@ -7,6 +7,7 @@ select
     valido_ate_exclusivo,
     cod_municipio,
     cod_regiao_saude,
+    nome_fantasia,
     tipo_unidade,
     tipo_gestao,
     natureza_juridica,
