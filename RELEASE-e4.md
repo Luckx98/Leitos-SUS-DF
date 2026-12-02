@@ -81,7 +81,7 @@ FONTES → ORIGEM → LOTE → dbt (marts + métricas) → consumo ─┬→ pai
 
 Status atual:
 
-- **Sobe do clone, sem rede, na amostra:** `docker compose --profile e3 up --build`. _(Preenchido depois do teste com o clone limpo do GitHub.)_
+- **Sobe do clone, sem rede, na amostra:** `docker compose --profile e3 up --build`. Medido em 2026-12-02 num `git clone` da branch `e4` (`d2197d2`), sem `.env` e em volumes novos: `dbt build` com 142 passos sem erro; painel, Dagster e fila respondendo (HTTP 200); `scripts/demo_acesso.sh` 28 de 28; `scripts/demo_etl_reverso.sh` com a fila derrubada e religada, 2 de 2 alertas iguais ao consumo; reconstrução pelo backfill com as 20.995 AIHs; descarte da LGPD simulado; 62 testes unitários; nenhum serviço reiniciou.
 - **Medições:** `dbt build` com 142 passos; controle de acesso 28 de 28; 62 testes unitários; reconstrução pelo backfill igual à construção completa.
 - **Diário de bordo:** `docs/diario/2026-12-02.md` e a retrospectiva.
 

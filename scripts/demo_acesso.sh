@@ -3,10 +3,12 @@
 # Exige o perfil e3 no ar (consumo publicado). Grava a saída em medicoes/e4/.
 set -eu
 cd "$(dirname "$0")/.."
+# COMPOSE troca o comando do Compose (ex.: um projeto de teste isolado).
+C=${COMPOSE:-docker compose --profile e3}
 mkdir -p medicoes/e4
 saida="medicoes/e4/acesso_$(date +%Y-%m-%d).txt"
 set +e
-docker compose --profile e3 run --rm --no-deps \
+$C run --rm --no-deps \
   -e POSTGRES_DB="${POSTGRES_DB:-leitos}" \
   -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-leitos}" \
   -e PAINEL_PASSWORD="${PAINEL_PASSWORD:-painel}" \
