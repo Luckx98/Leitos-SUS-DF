@@ -70,7 +70,7 @@ Também verificado: o envio sem token ou com token errado recebe 401. O controle
 
 ## Alternativas
 
-Ficam para o ADR 0005 (disponibilização do dado):
+Comparadas e medidas no [ADR 0005](../adr/0005-dado-disponibilizado-por-metricas-publicadas-e-push.md):
 
 - **O destino puxa** de uma API ou de uma visão no `consumo`. Pede login da fila no warehouse e acopla a fila ao esquema.
 - **Opção nula: CSV agendado** numa pasta compartilhada. Basta a quem só lê, mas não devolve o andamento, não reenvia com segurança e não diz se a outra ponta recebeu.

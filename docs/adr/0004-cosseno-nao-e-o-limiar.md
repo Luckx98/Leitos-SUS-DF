@@ -1,6 +1,6 @@
 # ADR 0004 — Cosseno da frase do mart, sem substituir o limiar
 
-- **Status:** Aceito
+- **Status:** Aceito; revisto em 2026-12-02
 - **Data:** 2026-11-11
 - **Decisores:** Squad Grupo 01 (Leitos SUS-DF)
 
@@ -45,3 +45,17 @@ As 207 semanas acima de 85% ficaram fora dos três topos. A ordenação usou `In
 - Filtro de UF, ano e o indicador de 85% permanecem no warehouse. O vetor não recalcula paciente-dia.
 - Não há chatbot nem RAG. O painel continua lendo só `consumo`.
 - A integração semântica — a pergunta em linguagem natural devolvendo o número do mart, e não o vizinho mais parecido — fica para a entrega final. A evidência deste experimento está em `medicoes/e3/vetor_*.txt`.
+
+**Irreversibilidade.** Nenhuma: `semantico.trecho` é recriada a cada execução de `semantico/experimento.py`, e nada no `consumo` depende dela. Desistir do vetor é apagar o schema e a migração `0008`.
+
+## Gatilho de revisão
+
+Revisar se ocorrer qualquer uma destas condições:
+
+- com outro modelo ou outra frase, as três perguntas trouxerem **3 ou mais** das 5 semanas do topo acima de 85% (hoje 0 de 5). O vetor passaria a ser candidato a porta de entrada da pergunta, sempre com o número saindo do mart;
+- `semantico.trecho` passar de **1 milhão** de frases, ou o top-5 passar de **100 ms** (hoje 7.500 frases, de 0,15 a 0,51 ms). Aí se mede um serviço vetorial separado contra o pgvector;
+- algum consumidor do `consumo` (painel, fila de regulação) pedir busca por texto. Hoje nenhum pede, e o `painel_leitor` nem lê o schema `semantico`.
+
+## Revisão em 2026-12-02 (E4)
+
+Nenhum gatilho disparou: o experimento não foi rodado de novo, e nenhum consumidor da E4 usa o vetor. Com o controle de acesso da E4 (migração `0009`), `semantico` só é lido pelo dono do banco. Este ADR fica no portfólio como decisão da E3, junto com o 0003. O ADR livre é o [0006](0006-trocar-de-tema-para-fontes-publicas-sem-login.md).

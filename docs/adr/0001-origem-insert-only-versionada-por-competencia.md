@@ -1,6 +1,6 @@
 # ADR 0001 — A origem OLTP é insert-only e versionada por competência
 
-- **Status:** Aceito
+- **Status:** Aceito; revisto em 2026-12-02
 - **Data:** 2026-10-13
 - **Decisores:** Squad Grupo 01 (Leitos SUS-DF)
 
@@ -114,3 +114,10 @@ Revisar se ocorrer qualquer uma destas condições:
 - o banco passar de **10 GB** no recorte DF+GO (hoje 1,16 GB, crescendo cerca de 200 MB por ano);
 - alguma consulta de estado atual passar de **1 s** de mediana mesmo com índice (hoje no máximo 209 ms);
 - a E3 mostrar que o histórico guardado no Iceberg (com *time travel*) cobre as perguntas de histórico, tornando redundante guardá-lo também na origem.
+
+## Revisão em 2026-12-02 (E4)
+
+- **Banco acima de 10 GB / consulta de estado atual acima de 1 s:** não medidos de novo nesta entrega. As últimas medições são as da E1 (1,16 GB; 209 ms no pior caso).
+- **Histórico no Iceberg tornando redundante o da origem:** não disparou, e a E4 tornou isso menos provável. O descarte da LGPD expira os snapshots do Iceberg e apaga os arquivos antigos (`governanca/descarte.py`). A viagem no tempo do lakehouse deixa de cobrir o período descartado. O histórico por competência continua sendo o da origem.
+- **Exceção nova, não prevista no gatilho:** a migração `0010` criou `lgpd.descartar_origem(corte)`, que apaga `internacao` e as rejeições do SIH anteriores ao corte de retenção (5 anos completos mais o corrente). A trigger que proíbe `DELETE` fica desligada só dentro da transação da função, e cada descarte é registrado em `lgpd.descarte`. A decisão continua valendo para tudo que não é descarte por prazo: nenhuma linha é corrigida ou sobrescrita. Base legal e prazo estão em [LGPD](../e4/02-lgpd.md).
+- **Gatilho acrescentado:** revisar se o descarte precisar de outra tabela além de `internacao` e das rejeições, ou de frequência maior que anual. Seria sinal de que a origem passou a ter ciclo de vida de dado pessoal, e o insert-only teria de ser redesenhado em torno dele.

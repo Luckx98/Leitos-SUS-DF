@@ -73,6 +73,8 @@ nav:
       - ETL reverso: e4/04-etl-reverso.md
       - Catálogo e linhagem: e4/05-catalogo-e-linhagem.md
       - Linhagem (gerada): e4/linhagem.md
+      - ADR 0005: adr/0005-dado-disponibilizado-por-metricas-publicadas-e-push.md
+      - ADR 0006 (livre): adr/0006-trocar-de-tema-para-fontes-publicas-sem-login.md
   - Diário:
       - Semana de 05/10: diario/2026-10-05.md
       - 04/11 — camada analítica: diario/2026-11-04.md

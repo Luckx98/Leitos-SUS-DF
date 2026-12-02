@@ -1,6 +1,6 @@
 # ADR 0003 — Estrela semanal, construída com dbt, publicada no Postgres
 
-- **Status:** Aceito
+- **Status:** Aceito; revisto em 2026-12-02
 - **Data:** 2026-11-04
 - **Decisores:** Squad Grupo 01 (Leitos SUS-DF)
 
@@ -90,3 +90,21 @@ Estrela no grão da semana, construída com dbt em três camadas sobre `lote.*`,
 - Na amostra o painel cobre a competência versionada. `MODO=completo` publica a série, e `teste_serie_completa` exige 2021–2025 no DF. O teste de buraco olha os meses que a carga tem.
 - Uma versão posterior do CNES não cobre os meses anteriores. O loader grava a primeira competência conhecida mesmo quando uma versão futura tem os mesmos atributos. Sem isso, a amostra de 01/2025 apaga o cadastro de 2021–2024.
 - O SLA é de 24 horas entre o avanço do lote e `consumo.ocupacao_semana_regiao`. A agenda é diária, às 06:00.
+
+**Irreversibilidade.** O modelo é barato de mudar: o paciente-dia continua na transformação, e qualquer outro grão sai de `int_paciente_dia` sem tocar na origem nem no lakehouse. O que fica caro é o contrato com quem lê o `consumo`: na E4, o painel, a fila de regulação (ETL reverso) e os papéis com RLS dependem dos nomes e do grão das tabelas semanais.
+
+## Gatilho de revisão
+
+Revisar se ocorrer qualquer uma destas condições:
+
+- o `dbt build` da série completa passar de **10 min** (hoje 21,4 s) ou o serviço `transformar` encostar no `mem_limit` de 2 GB. Nesse caso, a materialização incremental entra no lugar do `table`;
+- ler as semanas acima de 85% no `consumo` passar de **1 s** (hoje 41,8 ms);
+- `consumo.controle_freshness` ficar fora do SLA de 24 h em **mais de 2 dias num mês**;
+- uma pergunta de gestão precisar de grão diário ou por tipo de leito, que a semana não responde (o CNES dá o leito por tipo, mas a AIH não diz que tipo de leito ocupou);
+- **o backfill de um ano mudar a contagem de outro ano no consumo.**
+
+## Revisão em 2026-12-02 (E4)
+
+- **O último gatilho disparou.** Na amostra, o backfill de 2025 deixou `consumo.fato_internacao` com 14.970 AIHs, e a construção completa dá 20.995. As 6.025 AIHs da competência 01/2025 com saída em 2024 ficam de fora, porque o backfill só publica os anos que têm competência carregada, e o filtro do fato é pelo ano da saída. O mesmo vale para as semanas de causa de 2024. A decisão do grão não muda. O que precisa mudar é a regra do backfill: publicar também os anos de saída que as competências do ano trazem. Fica registrado para a retrospectiva (`medicoes/e4/backfill_ano_2026-12-02.txt`).
+- Os outros gatilhos não foram medidos de novo na série completa nesta entrega. Na amostra, o `dbt build` levou poucos segundos, com 142 passos.
+- A E4 acrescentou a camada semântica sobre esta estrela ([ADR 0005](0005-dado-disponibilizado-por-metricas-publicadas-e-push.md)). A ocupação passou a ser calculada só em `macros/metricas.sql`, e os números publicados não mudaram.

@@ -1,6 +1,6 @@
 # ADR 0002 — O lakehouse ingere por lote incremental e por CDC, sobre Iceberg
 
-- **Status:** Aceito
+- **Status:** Aceito; revisto em 2026-12-02
 - **Data:** 2026-10-19
 - **Decisores:** Squad Grupo 01 (Leitos SUS-DF)
 
@@ -113,3 +113,12 @@ Revisar se ocorrer qualquer uma destas condições:
 - o SeaweedFS voltar a reiniciar sob carga depois do ajuste de memória — trocar o armazenamento de objetos;
 - alguma pergunta da plataforma passar a exigir, de forma sistemática, latência de segundos (hoje tolerada em horas) — o papel do lote como caminho principal deixa de se sustentar, e caberia reavaliar se o CDC vira o caminho único;
 - `pyiceberg` liberar escrita em fluxo numa tabela particionada — simplificar `lakehouse/janela.py`, removendo o `delete`+`append` em bloco.
+
+## Revisão em 2026-12-02 (E4)
+
+- **Memória do `cdc` acima de 1.536 MiB:** não medida de novo. O perfil `e2` não foi rodado desde 19/10. A E3 e a E4 usam o perfil `e3`, que não sobe o CDC.
+- **SeaweedFS reiniciando sob carga:** não disparou no perfil `e3`. Na subida do zero usada nas medições de 02/12 (amostra), `docker inspect` deu `RestartCount = 0` no SeaweedFS e nos demais serviços. Sem CDC, a pressão de memória que o derrubava na E2 não existe.
+- **Latência de segundos exigida de forma sistemática:** não disparou. O consumidor mais rápido da E4, a fila de regulação, recebe uma vez por dia ([ADR 0005](0005-dado-disponibilizado-por-metricas-publicadas-e-push.md)), e o lote continua sendo o caminho que alimenta o consumo.
+- **`pyiceberg` com escrita em fluxo em tabela particionada:** não verificado nesta entrega.
+- **Consequência alterada pela E4:** "não há expiração automática de snapshots" deixou de ser verdade para o período descartado. O descarte da LGPD expira os snapshots e apaga Parquet e manifestos órfãos. A viagem no tempo passa a ter um limite: o corte de retenção.
+- Este ADR passa das duas páginas que o guia pede (cerca de 1.900 palavras). Fica como está, porque é o registro da E2. A versão enxuta seria a decisão, os dois quadros de alternativas e o gatilho.

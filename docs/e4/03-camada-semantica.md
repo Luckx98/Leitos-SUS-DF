@@ -51,7 +51,7 @@ Os dois grãos usam as mesmas macros, e `teste_metrica_regiao_bate_com_hospitais
 | MetricFlow (Semantic Layer do dbt) | métrica declarada em YAML, consulta por dimensão e período sem tabela pré-calculada | consulta o DuckDB, não o Postgres `consumo`: painel e ETL reverso passariam por fora dos papéis e da RLS das migrações 0009 a 0012. Outro serviço para subir na máquina de referência |
 | Visões escritas à mão no Postgres | consulta flexível no próprio `consumo` | `publicar` recria as tabelas a cada rodada, e `DROP TABLE` falha com visão dependente. A fórmula ficaria em SQL fora do dbt, sem os testes |
 
-A comparação vai para o ADR 0005 (disponibilização do dado, ainda a escrever), junto com a opção nula: CSV agendado.
+A comparação, com a opção nula (CSV agendado) e a medição, está no [ADR 0005](../adr/0005-dado-disponibilizado-por-metricas-publicadas-e-push.md).
 
 ## Verificação
 
