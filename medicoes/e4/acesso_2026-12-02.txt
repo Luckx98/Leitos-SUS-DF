@@ -1,4 +1,4 @@
-Controle de acesso — 2026-12-02 11:29 UTC, banco leitos
+Controle de acesso — 2026-12-02 11:56 UTC, banco leitos
 
 OK     painel_leitor   SELECT em consumo.ocupacao_semana_regiao (todas as regiões)  esperado: lê      obtido: 7 regiões, 28 linhas (dono: 7 regiões, 28)
 OK     painel_leitor   SELECT em consumo.metrica_regiao_ano (camada semântica)      esperado: lê      obtido: (7,)
@@ -22,5 +22,11 @@ OK     analista        SELECT em consumo.ocupacao_semana_regiao                 
 OK     analista        SELECT em consumo.metrica_estabelecimento_ano                esperado: negado  obtido: negado: permission denied for table metrica_estabelecimento_ano
 OK     analista        SELECT em consumo.metrica_definicao (catálogo)               esperado: lê      obtido: (13,)
 OK     painel_leitor   SELECT em consumo.fato_internacao_analista                   esperado: negado  obtido: negado: permission denied for table fato_internacao_analista
+OK     etl_reverso     SELECT em consumo.ocupacao_semana_regiao (todas as regiões)  esperado: lê      obtido: 7 regiões, 28 linhas (dono: 7 regiões, 28)
+OK     etl_reverso     INSERT em reverso.envio (registro de tentativa)              esperado: lê      obtido: (15,)
+OK     etl_reverso     DELETE em reverso.envio (apagar histórico)                   esperado: negado  obtido: negado: permission denied for table envio
+OK     etl_reverso     SELECT em consumo.causa_semana_regiao                        esperado: negado  obtido: negado: permission denied for table causa_semana_regiao
+OK     etl_reverso     SELECT em consumo.fato_internacao (por AIH)                  esperado: negado  obtido: negado: permission denied for table fato_internacao
+OK     etl_reverso     SELECT em public.internacao (origem)                         esperado: negado  obtido: negado: permission denied for schema public
 
-22 de 22 verificações conferem.
+28 de 28 verificações conferem.

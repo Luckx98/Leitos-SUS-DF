@@ -133,7 +133,7 @@ Demonstrações prontas (com o perfil `e2` no ar):
 
 ### Perfil e3 — camada analítica
 
-O perfil `e3` sobe a origem, o lote, a transformação dbt, a publicação no schema `consumo`, o Dagster (porta 3000) e o painel (porta 8501). Não sobe Redpanda, Debezium nem o consumidor de CDC: a máquina de referência não comporta os dois ao mesmo tempo. Na série DF e GO o `dbt build` levou 21,4 s e a leitura das semanas acima de 85% levou 41,8 ms; a mesma conta na origem levou 55,5 s. Decisão e medição: [ADR 0003](docs/adr/0003-estrela-semanal-sobre-dbt.md).
+O perfil `e3` sobe a origem, o lote, a transformação dbt, a publicação no schema `consumo`, o Dagster (porta 3000), o painel (porta 8501) e a fila da Central de Regulação que recebe o ETL reverso (porta 8600). Não sobe Redpanda, Debezium nem o consumidor de CDC: a máquina de referência não comporta os dois ao mesmo tempo. Na série DF e GO o `dbt build` levou 21,4 s e a leitura das semanas acima de 85% levou 41,8 ms; a mesma conta na origem levou 55,5 s. Decisão e medição: [ADR 0003](docs/adr/0003-estrela-semanal-sobre-dbt.md).
 
 ```bash
 docker compose --profile e3 up --build
@@ -159,6 +159,16 @@ docker compose run --rm --no-deps transformar sh -c \
 
 Decisão e medição: [docs/e4/03-camada-semantica.md](docs/e4/03-camada-semantica.md).
 
+### ETL reverso: alertas para a Central de Regulação (E4)
+
+Depois de cada publicação, o Dagster (asset `alertas_regulacao`, agenda das 06:00) empurra as semanas acima de 85% das últimas 8 semanas para a fila da Central de Regulação. A fila é o serviço `regulacao`, com banco próprio, em <http://localhost:8600>, onde o regulador assume e encerra os alertas. O envio é idempotente. Com a fila fora do ar, há 3 tentativas, e a rodada seguinte reenvia. Cada tentativa fica em `reverso.envio`.
+
+```bash
+scripts/demo_etl_reverso.sh   # envia, derruba a fila, reenvia e confere com o consumo
+```
+
+Decisão e medição: [docs/e4/04-etl-reverso.md](docs/e4/04-etl-reverso.md).
+
 ### Controle de acesso (E4)
 
 A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` não lê o fato por AIH: lê `fato_internacao_analista`, com semana, faixa de permanência e capítulo, e k-anonimato (k = 5) testado no dbt. Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).
@@ -169,6 +179,7 @@ A migração `0009` cria logins com privilégio mínimo. O painel conecta como `
 | `painel_leitor` | `PAINEL_PASSWORD` (`painel`) | agregados e métricas de `consumo`, só leitura |
 | `gestor_central` | `GESTOR_PASSWORD` (`gestor`) | agregados de `consumo`, só a região 53006 |
 | `analista` | `ANALISTA_PASSWORD` (`analista`) | dimensões e `fato_internacao_analista` (generalizado, k ≥ 5) |
+| `etl_reverso` | `ETL_REVERSO_PASSWORD` (`reverso`) | ocupação semanal de `consumo`; só insere em `reverso.envio` |
 
 Com o perfil `e3` no ar, `scripts/demo_acesso.sh` conecta com cada login e confere o que é lido e o que é negado. A saída fica em `medicoes/e4/`.
 
@@ -249,6 +260,8 @@ orquestracao/       Dagster: agenda diária, retry e backfill por ano
 painel/             Streamlit da pergunta de ocupação (lê as métricas publicadas)
 semantico/          experimento: frase do mart, embedding local e cosseno no pgvector
 governanca/         controle de acesso, retenção, descarte e medição de reidentificação (E4)
+reverso/            ETL reverso: alertas de ocupação para a fila da Central de Regulação (E4)
+regulacao/          fila da Central de Regulação, o sistema que recebe o ETL reverso (E4)
 infra/              configuração do Debezium e do SeaweedFS
 scripts/            demonstrações e medições dos perfis e2 e e3
 sql/e3/             opção nula (SQL na origem) e índices do schema consumo

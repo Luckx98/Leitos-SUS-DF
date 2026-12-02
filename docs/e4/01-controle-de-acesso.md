@@ -10,6 +10,7 @@ Até a E3, todo serviço conectava como `leitos`, o dono do banco: o painel podi
 | `gestor_regional` | não (grupo) | os mesmos agregados, `dim_regiao_saude`, `controle_freshness` | a origem, o fato por AIH, o mapeamento dos outros gestores | **linha**: só as regiões em `acesso.gestor_regiao` |
 | `gestor_central` | sim | herda de `gestor_regional`, ligado à Região de Saúde Central (53006) | as outras seis regiões do DF e as de Goiás | linha |
 | `analista` | sim | dimensões, `fato_internacao_analista` (semana, faixa de permanência, capítulo, k-anonimato com k = 5) e o catálogo `metrica_definicao` | `fato_internacao` em qualquer coluna, os agregados, a origem | **generalização** |
+| `etl_reverso` | sim | `ocupacao_semana_regiao`, `ocupacao_semana_estabelecimento` (todas as regiões), `dim_regiao_saude`, `metrica_definicao`; `INSERT` em `reverso.envio` (migração `0013`) | causas, fato por AIH, origem; apagar ou reescrever `reverso.envio` | — |
 | `debezium` | sim | as tabelas publicadas para o CDC (migração `0007`) | — | — |
 | `leitos` | sim | tudo (dono: migrações, loader, lote, dbt, publicação) | — | — |
 

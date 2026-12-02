@@ -643,6 +643,40 @@ Uma linha por região (ou hospital), ano e capítulo da CID-10, só com as seman
 | `parcela_excesso` | `DOUBLE PRECISION` | Fração dos paciente-dias em excesso do ano que coube ao capítulo. Não indica causalidade. |
 | `limiar_ocupacao`, `construida_em` | — | Como nas tabelas anuais. |
 
+### 6.10. ETL reverso: `reverso.envio` e a fila da Central de Regulação
+
+O ETL reverso (`reverso/enviar.py`, asset `alertas_regulacao` do Dagster) lê as semanas com `acima_de_85` de `ocupacao_semana_regiao` e `ocupacao_semana_estabelecimento` e as empurra para a fila da Central de Regulação. Decisão em `docs/e4/04-etl-reverso.md`.
+
+#### `reverso.envio` (PostgreSQL, migração `0013`)
+
+Uma linha por tentativa de envio, com sucesso ou não. `etl_reverso` só insere.
+
+| Coluna | Tipo Postgres | Nulo? | Descrição |
+| --- | --- | --- | --- |
+| `id` | `BIGINT` (identity) | Não | Chave. |
+| `tentado_em` | `TIMESTAMPTZ` | Não | Instante da tentativa. |
+| `destino` | `TEXT` | Não | URL da fila. |
+| `janela_inicio`, `janela_fim` | `DATE` | Sim | Primeira e última segunda-feira enviadas; nulas se a leitura do consumo falhou. |
+| `alertas` | `INTEGER` | Sim | Alertas na janela. |
+| `sucesso` | `BOOLEAN` | Não | A fila confirmou o recebimento. |
+| `novos`, `atualizados`, `retirados` | `INTEGER` | Sim | O que a fila respondeu. |
+| `erro` | `TEXT` | Sim | Motivo da falha (fila fora do ar, recusa, consumo vazio). |
+| `duracao_s` | `DOUBLE PRECISION` | Não | Duração da tentativa. |
+
+#### `alerta` (SQLite da fila, `regulacao/fila.py`)
+
+Banco próprio do sistema operacional, fora do warehouse. Chave `nivel|região[/cnes]|semana`.
+
+| Coluna | Descrição |
+| --- | --- |
+| `chave`, `nivel`, `cod_regiao_saude`, `regiao`, `cnes`, `estabelecimento`, `semana` | Onde e quando. `nivel` é `regiao` ou `hospital`. |
+| `ocupacao`, `limiar`, `leitos_sus`, `leitos_ocupados_estimados`, `paciente_dias`, `provisoria` | Copiados do consumo, sem recálculo. |
+| `definicao`, `publicado_em` | Fórmula da ocupação (de `metrica_definicao`) e quando o consumo foi construído. |
+| `status` | `aberto`, `assumido`, `encerrado` (regulador) ou `retirado` (a semana saiu da janela enviada sem passar do limiar). |
+| `responsavel`, `recebido_em`, `atualizado_em` | Andamento. |
+
+A tabela `recebimento` da fila registra cada envio aceito, com janela e contagens.
+
 ---
 
 ## 7. Banco Vetorial: experimento `semantico` (`PostgreSQL 16 + pgvector`)

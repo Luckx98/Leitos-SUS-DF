@@ -1,0 +1,70 @@
+ETL reverso — 2026-12-02 11:54 UTC
+
+1. Envio com a fila no ar
+  dagster STEP_START: Started execution of step "alertas_regulacao".
+  dagster STEP_SUCCESS: Finished execution of step "alertas_regulacao" in 37ms.
+  job sucesso=True
+reverso.envio (mais recente primeiro):
+  11:54:30 ok     2 alertas, 2 novos, 0 atualizados, 0 retirados
+   saída=0
+
+2. O regulador assume um alerta na fila
+  regulador-demo assumiu hospital|53002/9040021|2025-01-13 (ocupação 86.7%)
+   saída=0
+
+3. Fila fora do ar (docker compose stop regulacao)
+  dagster STEP_START: Started execution of step "alertas_regulacao".
+  dagster STEP_UP_FOR_RETRY: Execution of step "alertas_regulacao" failed and has requested a retry in 5 seconds.
+  dagster STEP_RESTARTED: Started re-execution (attempt # 2) of step "alertas_regulacao".
+  dagster STEP_UP_FOR_RETRY: Execution of step "alertas_regulacao" failed and has requested a retry in 15 seconds.
+  dagster STEP_RESTARTED: Started re-execution (attempt # 3) of step "alertas_regulacao".
+  dagster STEP_FAILURE: Execution of step "alertas_regulacao" failed.
+  job sucesso=False
+reverso.envio (mais recente primeiro):
+  11:55:05 FALHOU DestinoIndisponivel: fila fora do ar: <urlopen error [Errno -2] Name or service not known>
+  11:54:46 FALHOU DestinoIndisponivel: fila fora do ar: <urlopen error [Errno -2] Name or service not known>
+  11:54:37 FALHOU DestinoIndisponivel: fila fora do ar: <urlopen error [Errno -2] Name or service not known>
+   saída=3 (esperado: falha depois das tentativas)
+
+4. Fila de volta; a rodada seguinte reenvia a janela
+  dagster STEP_START: Started execution of step "alertas_regulacao".
+  dagster STEP_SUCCESS: Finished execution of step "alertas_regulacao" in 36ms.
+  job sucesso=True
+reverso.envio (mais recente primeiro):
+  11:55:08 ok     2 alertas, 0 novos, 2 atualizados, 0 retirados
+   saída=0
+
+5. Conferência: mesmos números do consumo, sem chave repetida, andamento preservado
+  alertas na fila: 2, chaves distintas: 2, por situação: {'assumido': 1, 'aberto': 1}
+  ocupação, leitos SUS e leitos ocupados iguais ao consumo: 2 de 2
+    2025-01-13 DOMED                                  86.7347%  assumido (regulador-demo)
+    2025-01-06 DOMED                                  86.7347%  aberto
+  recebimentos registrados pela fila: 2
+   saída=0
+
+6. Semana que deixa de passar do limiar (como na AIH atrasada)
+   Rebuild com --vars '{"limiar_ocupacao": 0.5}', publicação e envio:
+     33 alertas, 31 novos, 2 atualizados, 0 retirados; 33 de 33 iguais ao consumo.
+   Depois, o job diário inteiro (pipeline_analitico, limiar 0,85), em processo:
+     STEP_SUCCESS lote_conferido, marts, publicar_consumo, alertas_regulacao, freshness
+     envio: 2 alertas, 0 novos, 2 atualizados, 31 retirados
+     fila: 33 chaves distintas — 31 retirado, 1 assumido (preservado), 1 aberto; 33 de 33 iguais ao consumo
+   A página da fila separa "Em aberto (2)" de "Encerrados e retirados pela fonte (31)".
+
+7. Contrato da fila
+   POST /alertas sem token: 401; com token errado: 401.
+   Testes unitários da fila (tests/test_regulacao.py): reenvio não duplica,
+   andamento preservado, retirado e reaberto, fora da janela intocado,
+   encerrado não reabre, contrato de entrada. 58 testes no total, OK.
+
+8. Acesso e migração
+   governanca.demo_acesso: 28 de 28, com 6 verificações do etl_reverso
+   (lê a ocupação de todas as regiões, insere em reverso.envio; não apaga o
+   registro, não lê causas, fato por AIH nem origem).
+   alembic downgrade 0012: papel, schema reverso e políticas somem;
+   upgrade head: voltam (1 papel, reverso.envio, 2 políticas).
+
+Observação: rodar um job em processo logo depois de o orquestrador subir, antes
+de o daemon do Dagster terminar de criar o próprio armazenamento, corrompeu o
+banco de agendas do Dagster no teste ("more than one head"). O script espera a
+interface do Dagster responder antes da primeira etapa.

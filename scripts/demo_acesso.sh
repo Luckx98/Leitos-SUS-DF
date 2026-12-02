@@ -1,5 +1,5 @@
 #!/bin/sh
-# Conecta com cada papel da migração 0009 e confere o que cada um lê e o que é negado.
+# Conecta com cada papel das migrações 0009 a 0013 e confere o que cada um lê e o que é negado.
 # Exige o perfil e3 no ar (consumo publicado). Grava a saída em medicoes/e4/.
 set -eu
 cd "$(dirname "$0")/.."
@@ -12,6 +12,7 @@ docker compose --profile e3 run --rm --no-deps \
   -e PAINEL_PASSWORD="${PAINEL_PASSWORD:-painel}" \
   -e GESTOR_PASSWORD="${GESTOR_PASSWORD:-gestor}" \
   -e ANALISTA_PASSWORD="${ANALISTA_PASSWORD:-analista}" \
+  -e ETL_REVERSO_PASSWORD="${ETL_REVERSO_PASSWORD:-reverso}" \
   painel python -m governanca.demo_acesso > "$saida"
 status=$?
 set -e

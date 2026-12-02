@@ -28,7 +28,7 @@ transformacao/macros/metricas.sql   ← a definição (fórmula, limiar, grão, 
                  │
           publicar → consumo.*  (RLS e GRANT da migração 0012)
                  │
-          painel/app.py  ·  ETL reverso (E4, próximo item)  ·  gestor e analista em SQL
+          painel/app.py  ·  ETL reverso (reverso/enviar.py)  ·  gestor e analista em SQL
 ```
 
 - **Definição.** `transformacao/macros/metricas.sql` é o único arquivo com fórmula. Os modelos chamam as macros; o SQL compilado mostra a mesma expressão em todos.

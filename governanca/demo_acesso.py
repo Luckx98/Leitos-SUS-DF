@@ -1,4 +1,4 @@
-"""Demonstra o controle de acesso das migrações 0009, 0011 e 0012 com logins reais.
+"""Demonstra o controle de acesso das migrações 0009, 0011, 0012 e 0013 com logins reais.
 
 Cada verificação conecta com o papel, executa uma consulta e compara com o
 esperado: a leitura que deve passar passa, e a que deve ser negada recebe
@@ -29,6 +29,7 @@ LOGINS = {
     "painel_leitor": os.environ.get("PAINEL_PASSWORD", "painel"),
     "gestor_central": os.environ.get("GESTOR_PASSWORD", "gestor"),
     "analista": os.environ.get("ANALISTA_PASSWORD", "analista"),
+    "etl_reverso": os.environ.get("ETL_REVERSO_PASSWORD", "reverso"),
 }
 REGIAO_DO_GESTOR = "53006"  # Central (DF), migração 0009
 
@@ -181,6 +182,24 @@ def main() -> int:
              "SELECT count(*) FROM consumo.metrica_definicao")
     deve_negar("painel_leitor", "SELECT em consumo.fato_internacao_analista",
                "SELECT count(*) FROM consumo.fato_internacao_analista")
+
+    # ── etl_reverso: lê a ocupação de todas as regiões, escreve só o registro de envios ──
+    deve_ler(
+        "etl_reverso", "SELECT em consumo.ocupacao_semana_regiao (todas as regiões)",
+        "SELECT count(DISTINCT cod_regiao_saude), count(*) FROM consumo.ocupacao_semana_regiao",
+        todas_as_regioes,
+    )
+    deve_ler("etl_reverso", "INSERT em reverso.envio (registro de tentativa)",
+             "INSERT INTO reverso.envio (destino, sucesso, erro, duracao_s) "
+             "VALUES ('demo_acesso', false, 'verificação de privilégio, não é envio', 0) RETURNING id")
+    deve_negar("etl_reverso", "DELETE em reverso.envio (apagar histórico)",
+               "DELETE FROM reverso.envio")
+    deve_negar("etl_reverso", "SELECT em consumo.causa_semana_regiao",
+               "SELECT count(*) FROM consumo.causa_semana_regiao")
+    deve_negar("etl_reverso", "SELECT em consumo.fato_internacao (por AIH)",
+               "SELECT count(*) FROM consumo.fato_internacao")
+    deve_negar("etl_reverso", "SELECT em public.internacao (origem)",
+               "SELECT count(*) FROM public.internacao")
 
     print(f"Controle de acesso — {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, banco {BANCO}")
     print()
