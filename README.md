@@ -72,7 +72,7 @@ O Compose sobe três serviços, nesta ordem:
 
 | Modo               | O que carrega                                                                     | Rede        | Tempo aproximado          |
 | ------------------ | --------------------------------------------------------------------------------- | ----------- | ------------------------- |
-| `amostra` (padrão) | Recorte versionado em `dados/amostra/` (DF, 01/2025)                              | Não precisa | < 1 min                   |
+| `amostra` (padrão) | Recorte versionado em `dados/amostra/` (DF, 01/2025), sem nascimento, CEP e CPF     | Não precisa | < 1 min                   |
 | `completo`         | DF e GO de 01/2021 até a última competência publicada, baixados do FTP do DATASUS | Precisa     | ~15 min, ~330 MB baixados |
 
 ```bash
@@ -150,16 +150,28 @@ Na amostra (DF, 01/2025) não precisa de rede. `MODO=completo` é o que produz a
 
 ### Controle de acesso (E4)
 
-A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` lê o fato por AIH sem `n_aih` e `municipio_residencia` (recorte de coluna). Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).
+A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` não lê o fato por AIH: lê `fato_internacao_analista`, com semana, faixa de permanência e capítulo, e k-anonimato (k = 5) testado no dbt. Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).
 
 | Login | Senha padrão (`.env`) | Acesso |
 | --- | --- | --- |
 | `leitos` | `POSTGRES_PASSWORD` | dono do banco: migrações, carga, lote, dbt e publicação |
 | `painel_leitor` | `PAINEL_PASSWORD` (`painel`) | agregados de `consumo`, só leitura |
 | `gestor_central` | `GESTOR_PASSWORD` (`gestor`) | agregados de `consumo`, só a região 53006 |
-| `analista` | `ANALISTA_PASSWORD` (`analista`) | dimensões e `fato_internacao` sem colunas identificadoras |
+| `analista` | `ANALISTA_PASSWORD` (`analista`) | dimensões e `fato_internacao_analista` (generalizado, k ≥ 5) |
 
 Com o perfil `e3` no ar, `scripts/demo_acesso.sh` conecta com cada login e confere o que é lido e o que é negado. A saída fica em `medicoes/e4/`.
+
+### LGPD: retenção e descarte (E4)
+
+O arquivo bruto RD (com nascimento e CEP) sai do volume e do bucket 6 meses depois da competência, por uma rotina mensal do Dagster. O microdado de internação fica 5 anos completos mais o ano corrente, e o descarte dele é manual, com simulação antes:
+
+```bash
+docker compose --profile lgpd run --rm descarte --ate 2021-12              # simula
+docker compose --profile lgpd run --rm descarte --ate 2021-12 --executar   # apaga origem, lakehouse, bruto e consumo
+docker compose run --rm --no-deps transformar python -m governanca.medir_reidentificacao  # risco por camada
+```
+
+Cada descarte fica registrado em `lgpd.descarte`. Análise completa: [docs/e4/02-lgpd.md](docs/e4/02-lgpd.md).
 
 ### Recomeçar do zero
 
@@ -195,6 +207,7 @@ A documentação completa está no [GitHub Pages do Leitos SUS-DF](https://luckx
 | Release da E3                          | [RELEASE-e3.md](RELEASE-e3.md)                                                                                                   |
 | Visão da E4 — plataforma governada     | [docs/e4/index.md](docs/e4/index.md)                                                                                             |
 | Controle de acesso                     | [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md)                                                             |
+| LGPD                                   | [docs/e4/02-lgpd.md](docs/e4/02-lgpd.md)                                                                                         |
 | Uso de IA                              | [AI-USAGE.md](AI-USAGE.md)                                                                                                       |
 
 Para visualizar o site localmente:
@@ -211,7 +224,7 @@ Abra <http://127.0.0.1:8000>. O MkDocs atualiza a página automaticamente quando
 ## Estrutura principal
 
 ```text
-alembic/versions/   migrações do banco (0001–0009)
+alembic/versions/   migrações do banco (0001–0011)
 loader/             download, validação e carga das fontes do DATASUS
 tests/              testes do loader
 dados/amostra/      recorte versionado (DF, 01/2025) para subir sem rede
@@ -224,7 +237,7 @@ transformacao/      projeto dbt: staging, intermediate, marts e publicação no 
 orquestracao/       Dagster: agenda diária, retry e backfill por ano
 painel/             Streamlit da pergunta de ocupação
 semantico/          experimento: frase do mart, embedding local e cosseno no pgvector
-governanca/         demonstração do controle de acesso (E4)
+governanca/         controle de acesso, retenção, descarte e medição de reidentificação (E4)
 infra/              configuração do Debezium e do SeaweedFS
 scripts/            demonstrações e medições dos perfis e2 e e3
 sql/e3/             opção nula (SQL na origem) e índices do schema consumo
@@ -239,6 +252,6 @@ docs/               documentação publicada pelo MkDocs
 - **Tabelas auxiliares** (CID-10, municípios, regiões de saúde): DATASUS, pacote `TAB_SIH.zip`.
 - **Portal de Dados Abertos do SUS**: <https://dadosabertos.saude.gov.br/>.
 
-Os dados do Portal de Dados Abertos do SUS são publicados sob a licença [Creative Commons Atribuição-SemDerivações 3.0](https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR). Este repositório publica código e agregados, cita a fonte e não republica a base modificada. Os arquivos brutos não são versionados, exceto o recorte de teste em `dados/amostra/`: três arquivos `.dbc` originais e um pacote com três tabelas do `TAB_SIH.zip`, todos sem alteração de conteúdo.
+Os dados do Portal de Dados Abertos do SUS são publicados sob a licença [Creative Commons Atribuição-SemDerivações 3.0](https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR). Este repositório publica código e agregados, cita a fonte e não republica a base modificada. Os arquivos brutos não são versionados, exceto o recorte de teste em `dados/amostra/`: `LTDF2501.dbc` e um pacote com três tabelas do `TAB_SIH.zip`, sem alteração, e `RDDF2501.dbf` e `STDF2501.dbf`, recortes dos originais só com as colunas que o loader lê. O recorte tira nascimento, CEP e CPF, que o repositório público não deve republicar (LGPD, minimização); `python -m governanca.gerar_amostra` refaz o recorte a partir do FTP e confere o sha256 do original. O recorte ainda tem idade, sexo, município, hospital e datas: o risco que sobra está medido em [docs/e4/02-lgpd.md](docs/e4/02-lgpd.md).
 
-Os dados de internação são dados de saúde (LGPD, art. 5º, II). A origem não grava data de nascimento, CEP nem CPF, e a plataforma publica apenas agregados.
+Os dados de internação são dados de saúde (LGPD, art. 5º, II). A origem não grava data de nascimento, CEP nem CPF, e a plataforma publica apenas agregados, com supressão de células com menos de 5 internações. Inventário, base legal, retenção e descarte: [docs/e4/02-lgpd.md](docs/e4/02-lgpd.md).

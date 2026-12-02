@@ -57,3 +57,10 @@ def ler_dbc(caminho: Path) -> Iterator[dict[str, str]]:
         dbf = Path(diretorio) / (caminho.stem + ".dbf")
         decompress(str(caminho), str(dbf))
         yield from ler_dbf(dbf)
+
+
+def ler(caminho: Path) -> Iterator[dict[str, str]]:
+    """O .dbc do FTP ou o .dbf do recorte versionado (dados/amostra, LGPD)."""
+    if caminho.suffix.lower() == ".dbf":
+        return ler_dbf(caminho)
+    return ler_dbc(caminho)

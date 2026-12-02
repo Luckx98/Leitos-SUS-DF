@@ -1,6 +1,6 @@
 # Controle de acesso
 
-Até a E3, todo serviço conectava como `leitos`, o dono do banco: o painel podia ler a origem, o fato por AIH e o experimento vetorial, e podia apagar o consumo. A migração `0009` dá a cada consumidor um login próprio, com só o que ele usa, e demonstra os dois recortes que a E4 pede: de linha e de coluna.
+Até a E3, todo serviço conectava como `leitos`, o dono do banco: o painel podia ler a origem, o fato por AIH e o experimento vetorial, e podia apagar o consumo. A migração `0009` dá a cada consumidor um login próprio, com só o que ele usa, e demonstra o recorte de linha que a E4 pede. A `0011` troca o recorte de coluna do analista por uma tabela generalizada, depois que a medição da LGPD mostrou que esconder colunas não bastava.
 
 ## Papéis
 
@@ -9,7 +9,7 @@ Até a E3, todo serviço conectava como `leitos`, o dono do banco: o painel podi
 | `painel_leitor` | sim | os quatro agregados semanais (região e estabelecimento), `dim_regiao_saude`, `controle_freshness` | a origem (`public`), `fato_internacao`, `semantico`, qualquer escrita | — |
 | `gestor_regional` | não (grupo) | os mesmos agregados, `dim_regiao_saude`, `controle_freshness` | a origem, o fato por AIH, o mapeamento dos outros gestores | **linha**: só as regiões em `acesso.gestor_regiao` |
 | `gestor_central` | sim | herda de `gestor_regional`, ligado à Região de Saúde Central (53006) | as outras seis regiões do DF e as de Goiás | linha |
-| `analista` | sim | dimensões e `fato_internacao` sem as colunas identificadoras | `n_aih`, `municipio_residencia`, os agregados, a origem | **coluna** |
+| `analista` | sim | dimensões e `fato_internacao_analista` (semana, faixa de permanência, capítulo, k-anonimato com k = 5) | `fato_internacao` em qualquer coluna, os agregados, a origem | **generalização** |
 | `debezium` | sim | as tabelas publicadas para o CDC (migração `0007`) | — | — |
 | `leitos` | sim | tudo (dono: migrações, loader, lote, dbt, publicação) | — | — |
 
@@ -30,18 +30,24 @@ CREATE POLICY gestor_ve_sua_regiao ON consumo.ocupacao_semana_regiao
 - Um novo gestor é um `CREATE ROLE ... LOGIN IN ROLE gestor_regional` e uma linha em `acesso.gestor_regiao`. A política não muda.
 - O painel tem a política `painel_ve_todas` (`USING (true)`). Com RLS ligada, papel sem política não vê nenhuma linha: a falha é para menos, não para mais.
 
-## Recorte de coluna: o analista não identifica a internação
+## O analista lê um fato generalizado, não o fato por AIH
 
-`fato_internacao` tem uma linha por AIH. O número da AIH identifica a internação, e o município de residência, junto com hospital, CID e data de saída, aproxima o paciente (ver a análise de LGPD). O analista agrega por CID, região, hospital e semana sem essas duas colunas:
+A primeira versão (migração `0009`) era um recorte de coluna: o analista lia `fato_internacao` sem `n_aih` e sem `municipio_residencia`. A medição da [análise de LGPD](02-lgpd.md) mostrou que isso não bastava. Hospital, data de saída e permanência juntos ainda deixavam 22,2% das AIHs únicas: quem sabe quando um vizinho saiu de qual hospital acha a linha dele, e com ela o CID.
 
-```sql
-GRANT SELECT (competencia, dt_saida, cnes, sk_estabelecimento, cod_regiao_saude, cod_uf,
-              cid_principal, capitulo_cid, capitulo_nome, dias_permanencia, valor_total,
-              cadastro_posterior, construida_em)
-    ON consumo.fato_internacao TO analista;
-```
+A migração `0011` tira do analista o fato por AIH inteiro e dá a ele `consumo.fato_internacao_analista`, construída no dbt:
 
-`SELECT *` é negado, porque pede colunas sem privilégio. A origem (`public.internacao`) já não grava nascimento, CEP nem CPF desde a E1.
+| No fato por AIH | No fato do analista |
+| --- | --- |
+| `n_aih`, `municipio_residencia`, `competencia` | não existem |
+| `dt_saida` | `semana_saida` |
+| `dias_permanencia` | `faixa_permanencia` (0, 1-3, 4-7, 8-14, 15-30, 31+) |
+| `cid_principal` | `capitulo_cid` |
+
+Toda combinação de semana, região, hospital, faixa e capítulo tem pelo menos 5 internações (k-anonimato). Quem fica num grupo menor sobe um degrau de generalização: o capítulo vira o grupo suprimido, depois o hospital sai, depois a faixa; se ainda faltar, a linha não é publicada. O teste dbt `teste_k_anonimato_analista` falha se algum grupo tiver menos de 5, e a demonstração confere o menor grupo com o login do analista.
+
+O capítulo entra na chave do k de propósito. Sem ele, contar as linhas do analista por hospital, semana e capítulo refaria a célula que `causa_semana_estabelecimento` suprimiu.
+
+O recorte de linha (RLS do gestor) cumpre o requisito da E4, que pede linha **ou** coluna. A generalização é o que protege o dado pessoal no papel que lê linha a linha.
 
 ## As regras sobrevivem à publicação
 

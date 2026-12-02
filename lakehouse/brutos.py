@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pyarrow import fs
 
+from governanca.retencao import corte_bruto, descartado
 from lakehouse.catalogo import sistema_de_arquivos
 from lakehouse.config import BUCKET_BRUTO, ConfigLakehouse
 from loader.ftp import sha256
@@ -38,7 +39,7 @@ def arquivos_locais(diretorios: list[Path]) -> list[Path]:
     encontrados = []
     for diretorio in diretorios:
         if diretorio.is_dir():
-            encontrados += [p for p in diretorio.rglob("*") if p.suffix.lower() in {".dbc", ".zip"} and p.is_file()]
+            encontrados += [p for p in diretorio.rglob("*") if p.suffix.lower() in {".dbc", ".dbf", ".zip"} and p.is_file()]
     return sorted(encontrados)
 
 
@@ -46,8 +47,12 @@ def enviar_brutos(config: ConfigLakehouse) -> tuple[int, int]:
     """Envia o que ainda não está no bucket. Devolve (arquivos enviados, bytes enviados)."""
     diretorios = [Path(d) for d in os.environ.get("DIRS_BRUTOS", "/dados/brutos:/app/dados/amostra").split(":")]
     s3 = sistema_de_arquivos(config)
+    # LGPD: o RD já descartado não volta ao bucket, nem a partir da amostra da imagem.
+    corte = corte_bruto(os.environ["DATABASE_URL"]) if os.environ.get("DATABASE_URL") else None
     enviados = bytes_enviados = existentes = 0
     for caminho in arquivos_locais(diretorios):
+        if descartado(caminho.name, corte):
+            continue
         destino = chave(caminho, sha256(caminho))
         if s3.get_file_info(destino).type != fs.FileType.NotFound:
             existentes += 1

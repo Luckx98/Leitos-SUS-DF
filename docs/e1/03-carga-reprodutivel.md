@@ -14,7 +14,7 @@ O `.env` é opcional; o `docker-compose.yml` tem valores padrão.
 
 | Modo | O que carrega | Rede | Tempo medido |
 | --- | --- | --- | --- |
-| `amostra` (padrão) | recorte versionado em `dados/amostra/` (2,3 MB): SIH, CNES-ST e CNES-LT do DF de 01/2025, mais as tabelas de referência | não precisa | < 1 min |
+| `amostra` (padrão) | recorte versionado em `dados/amostra/` (3,1 MB): SIH, CNES-ST e CNES-LT do DF de 01/2025, mais as tabelas de referência. Desde a E4, o SIH e o CNES-ST são `.dbf` só com as colunas que o loader lê, sem nascimento, CEP e CPF (ver [LGPD](../e4/02-lgpd.md)) | não precisa | < 1 min |
 | `completo` | DF e GO de 01/2021 até a última competência publicada, baixados do FTP do DATASUS | precisa | 14 min 20 s (406 arquivos, 332 MB) |
 
 ```bash

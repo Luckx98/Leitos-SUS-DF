@@ -224,12 +224,15 @@ services:
       DUCKDB_PATH: /app/var/analitico.duckdb
       DAGSTER_HOME: /app/var/dagster_home
       MODO: ${MODO:-amostra}
+      DIR_BRUTOS: /dados/brutos
       PYTHONUNBUFFERED: "1"
     ports:
       - "${DAGSTER_PORT:-3000}:3000"
     volumes:
       - analitico:/app/var
       - ./medicoes:/app/medicoes
+      # Rotina mensal de descarte do bruto (LGPD): apaga RD com mais de 6 meses.
+      - dados_brutos:/dados/brutos
     mem_limit: 768m
     depends_on:
       transformar:
@@ -256,6 +259,23 @@ services:
     depends_on:
       transformar:
         condition: service_completed_successfully
+
+  # ══ Perfil lgpd: descarte por prazo de retenção ═══════════════════
+  # Simula por padrão; apaga só com --executar. Ver docs/e4/02-lgpd.md.
+  #   docker compose --profile lgpd run --rm descarte --ate 2021-12
+  #   docker compose --profile lgpd run --rm descarte --ate 2021-12 --executar
+  descarte:
+    build: .
+    container_name: leitos_descarte
+    profiles: ["lgpd"]
+    restart: "no"
+    entrypoint: ["python", "-m", "governanca.descarte"]
+    command: ["--help"]
+    environment:
+      <<: *lakehouse_env
+      DIR_BRUTOS: /dados/brutos
+    volumes:
+      - dados_brutos:/dados/brutos
 
 volumes:
   postgres_data:

@@ -90,8 +90,37 @@ agenda_diaria = ScheduleDefinition(
     default_status=DefaultScheduleStatus.RUNNING,
 )
 
+@asset(
+    group_name="lgpd",
+    description="Apaga do volume e do bucket o arquivo RD (com NASC e CEP) com mais de 6 meses.",
+)
+def descarte_bruto() -> None:
+    from datetime import date
+
+    from governanca.descarte import descartar
+    from governanca.retencao import corte_bruto_rotina
+
+    descartar(
+        corte_bruto_rotina(date.today()),
+        {"bruto"},
+        executar=True,
+        motivo="rotina mensal: arquivo bruto com NASC e CEP além de 6 meses",
+    )
+
+
+rotina_descarte_bruto = define_asset_job("descarte_bruto", selection=AssetSelection.assets(descarte_bruto))
+
+# O microdado (origem e lakehouse) não tem agenda: o descarte anual é
+# irreversível e passa por simulação e revisão humana (docs/e4/02-lgpd.md).
+agenda_descarte_bruto = ScheduleDefinition(
+    job=rotina_descarte_bruto,
+    cron_schedule="0 4 1 * *",
+    execution_timezone="America/Sao_Paulo",
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+
 defs = Definitions(
-    assets=[lote_conferido, marts, publicar_consumo, freshness, consumo_ano],
-    jobs=[pipeline_analitico, republicar, backfill_ano],
-    schedules=[agenda_diaria],
+    assets=[lote_conferido, marts, publicar_consumo, freshness, consumo_ano, descarte_bruto],
+    jobs=[pipeline_analitico, republicar, backfill_ano, rotina_descarte_bruto],
+    schedules=[agenda_diaria, agenda_descarte_bruto],
 )

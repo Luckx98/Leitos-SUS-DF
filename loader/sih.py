@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 import psycopg
 
 from loader.carga import Arquivo, Resultado
-from loader.dbf import ler_dbc
+from loader.dbf import ler
 
 COLUNAS = (
     "competencia, n_aih, dt_saida, id_carga, ident, cnes, dt_internacao, dias_permanencia, qt_diarias, "
@@ -128,7 +128,7 @@ def processar_rd(conexao: psycopg.Connection, id_carga: int, arquivo: Arquivo) -
     )
 
     linhas, vistos = [], set()
-    for numero, registro in enumerate(ler_dbc(arquivo.caminho), start=1):
+    for numero, registro in enumerate(ler(arquivo.caminho), start=1):
         resultado.linhas_lidas += 1
         try:
             linha = converter(registro, ctx)

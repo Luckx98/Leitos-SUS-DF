@@ -151,20 +151,26 @@ def main() -> int:
     deve_negar("gestor_central", "UPDATE em consumo.ocupacao_semana_regiao",
                "UPDATE consumo.ocupacao_semana_regiao SET ocupacao = 0")
 
-    # ── analista: recorte de coluna no fato por AIH ───────────────────
+    # ── analista: fato generalizado com k-anonimato, nada do fato por AIH ──
+    def menor_grupo_k(linhas):
+        menor, grupos = linhas[0]
+        return (menor is not None and menor >= 5,
+                f"{grupos} grupos de quase-identificadores, o menor com {menor} internações")
+
     deve_ler(
-        "analista", "SELECT de colunas permitidas em consumo.fato_internacao",
-        "SELECT capitulo_cid, count(*), sum(dias_permanencia) FROM consumo.fato_internacao "
-        "GROUP BY 1 ORDER BY 2 DESC LIMIT 3",
+        "analista", "consumo.fato_internacao_analista: menor grupo (k >= 5)",
+        "SELECT min(n), count(*) FROM (SELECT count(*) AS n FROM consumo.fato_internacao_analista "
+        "GROUP BY semana_saida, cod_regiao_saude, cnes, faixa_permanencia, capitulo_cid) g",
+        menor_grupo_k,
     )
     deve_negar("analista", "SELECT n_aih em consumo.fato_internacao",
                "SELECT n_aih FROM consumo.fato_internacao LIMIT 1")
-    deve_negar("analista", "SELECT municipio_residencia em consumo.fato_internacao",
-               "SELECT municipio_residencia FROM consumo.fato_internacao LIMIT 1")
-    deve_negar("analista", "SELECT * em consumo.fato_internacao",
-               "SELECT * FROM consumo.fato_internacao LIMIT 1")
+    deve_negar("analista", "SELECT dt_saida em consumo.fato_internacao",
+               "SELECT dt_saida FROM consumo.fato_internacao LIMIT 1")
     deve_negar("analista", "SELECT em consumo.ocupacao_semana_regiao",
                "SELECT count(*) FROM consumo.ocupacao_semana_regiao")
+    deve_negar("painel_leitor", "SELECT em consumo.fato_internacao_analista",
+               "SELECT count(*) FROM consumo.fato_internacao_analista")
 
     print(f"Controle de acesso — {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, banco {BANCO}")
     print()

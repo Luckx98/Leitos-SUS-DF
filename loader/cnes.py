@@ -8,7 +8,7 @@ from datetime import date
 import psycopg
 
 from loader.carga import Arquivo, Resultado
-from loader.dbf import ler_dbc
+from loader.dbf import ler
 from loader.versoes import deve_gravar_versao
 
 _CNES = re.compile(r"[0-9]{7}")
@@ -16,6 +16,21 @@ _CNES = re.compile(r"[0-9]{7}")
 
 def _flag(valor: str) -> bool | None:
     return {"1": True, "0": False}.get(valor)
+
+
+def sem_cpf(registro: dict) -> dict:
+    """Num estabelecimento de pessoa física (PF_PJ = '1'), CPF_CNPJ é um CPF.
+
+    A plataforma não usa esse campo; a rejeição é guardada sem ele (LGPD,
+    minimização). O CNPJ de pessoa jurídica não é dado pessoal e fica.
+    """
+    if registro.get("PF_PJ") == "1":
+        return {k: v for k, v in registro.items() if k != "CPF_CNPJ"}
+    return registro
+
+
+def _rejeitar(resultado: Resultado, numero: int, motivo: str, registro: dict) -> None:
+    resultado.rejeitar(numero, motivo, sem_cpf(registro))
 
 
 def _ou_nulo(valor: str, nulos: tuple[str, ...] = ("",)) -> str | None:
@@ -48,23 +63,23 @@ def processar_st(conexao: psycopg.Connection, id_carga: int, arquivo: Arquivo) -
         por_cnes.setdefault(linha[0].strip(), {})[linha[1]] = tuple(_limpo(valor) for valor in linha[2:])
 
     novos, versoes, vistos = [], [], set()
-    for numero, registro in enumerate(ler_dbc(arquivo.caminho), start=1):
+    for numero, registro in enumerate(ler(arquivo.caminho), start=1):
         resultado.linhas_lidas += 1
         cnes = registro["CNES"]
         if not _CNES.fullmatch(cnes):
-            resultado.rejeitar(numero, "CNES inválido", registro)
+            _rejeitar(resultado, numero, "CNES inválido", registro)
             continue
         if cnes in vistos:
-            resultado.rejeitar(numero, "CNES repetido no arquivo", registro)
+            _rejeitar(resultado, numero, "CNES repetido no arquivo", registro)
             continue
         if registro["CODUFMUN"] not in municipios:
-            resultado.rejeitar(numero, "município desconhecido", registro)
+            _rejeitar(resultado, numero, "município desconhecido", registro)
             continue
         if not registro["TP_UNID"] or not registro["TPGESTAO"]:
-            resultado.rejeitar(numero, "tipo de unidade ou gestão vazio", registro)
+            _rejeitar(resultado, numero, "tipo de unidade ou gestão vazio", registro)
             continue
         if not _competencia_do_registro(registro, arquivo):
-            resultado.rejeitar(numero, "COMPETEN diferente da competência do arquivo", registro)
+            _rejeitar(resultado, numero, "COMPETEN diferente da competência do arquivo", registro)
             continue
         vistos.add(cnes)
 
@@ -110,28 +125,28 @@ def processar_lt(conexao: psycopg.Connection, id_carga: int, arquivo: Arquivo) -
     conhecidos = {linha[0] for linha in conexao.execute("SELECT cnes FROM estabelecimento")}
 
     linhas, vistos = [], set()
-    for numero, registro in enumerate(ler_dbc(arquivo.caminho), start=1):
+    for numero, registro in enumerate(ler(arquivo.caminho), start=1):
         resultado.linhas_lidas += 1
         chave = (registro["CNES"], registro["CODLEITO"])
         if registro["CNES"] not in conhecidos:
-            resultado.rejeitar(numero, "CNES sem cadastro (ST não carregado?)", registro)
+            _rejeitar(resultado, numero, "CNES sem cadastro (ST não carregado?)", registro)
             continue
         if not re.fullmatch(r"[0-9]{2}", registro["CODLEITO"]) or not re.fullmatch(r"[0-9]", registro["TP_LEITO"]):
-            resultado.rejeitar(numero, "tipo ou código de leito inválido", registro)
+            _rejeitar(resultado, numero, "tipo ou código de leito inválido", registro)
             continue
         if chave in vistos:
-            resultado.rejeitar(numero, "leito repetido no arquivo", registro)
+            _rejeitar(resultado, numero, "leito repetido no arquivo", registro)
             continue
         if not _competencia_do_registro(registro, arquivo):
-            resultado.rejeitar(numero, "COMPETEN diferente da competência do arquivo", registro)
+            _rejeitar(resultado, numero, "COMPETEN diferente da competência do arquivo", registro)
             continue
         try:
             quantidades = [int(registro[c] or 0) for c in ("QT_EXIST", "QT_CONTR", "QT_SUS", "QT_NSUS")]
         except ValueError:
-            resultado.rejeitar(numero, "quantidade não numérica", registro)
+            _rejeitar(resultado, numero, "quantidade não numérica", registro)
             continue
         if min(quantidades) < 0:
-            resultado.rejeitar(numero, "quantidade negativa", registro)
+            _rejeitar(resultado, numero, "quantidade negativa", registro)
             continue
         vistos.add(chave)
         linhas.append((arquivo.competencia, *chave, registro["TP_LEITO"], *quantidades, id_carga))

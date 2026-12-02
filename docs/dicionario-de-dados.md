@@ -516,17 +516,36 @@ Tabela fato agregada principal que responde à pergunta de gestão da plataforma
 
 ### 6.7. `consumo.causa_semana_regiao`
 
-Tabela fato que decompõe a ocupação semanal de cada região de saúde por capítulo da CID-10. Grão: **1 linha por `(cod_regiao_saude, semana, capitulo_cid)`** com pelo menos 1 paciente-dia.
+Tabela fato que decompõe a ocupação semanal de cada região de saúde por capítulo da CID-10. Grão: **1 linha por `(cod_regiao_saude, semana, capitulo_cid)`** com pelo menos 1 paciente-dia. Capítulos com menos de 5 internações na célula são somados no grupo `capitulo_cid = 'SUP'` (supressão de células pequenas, LGPD; ver `docs/e4/02-lgpd.md`). `consumo.causa_semana_estabelecimento` segue a mesma regra, no grão `(cnes, cod_regiao_saude, semana, capitulo_cid)`.
 
 | Coluna | Tipo Postgres | Nulo? | Testes dbt | Descrição |
 | --- | --- | --- | --- | --- |
 | `cod_regiao_saude` | `TEXT` | Não | `not_null`, `relationships -> dim_regiao_saude`, `teste_unicidade_causa` | Código da região de saúde (5 dígitos). |
 | `semana` | `DATE` | Não | `not_null`, `teste_unicidade_causa` | Segunda-feira da semana ISO. |
 | `ano` | `BIGINT` | Não | — | Ano civil da semana (`year(semana)`). Usado pelo backfill anual. |
-| `capitulo_cid` | `TEXT` | Não | `not_null`, `teste_unicidade_causa` | Código de 2 dígitos do capítulo da CID-10 (`'01'` a `'22'` / `'99'`). |
+| `capitulo_cid` | `TEXT` | Não | `not_null`, `teste_unicidade_causa` | Código de 2 dígitos do capítulo da CID-10 (`'01'` a `'22'` / `'99'`), ou `'SUP'` para o grupo suprimido. |
 | `capitulo_nome` | `TEXT` | Não | — | Nome do capítulo da CID-10. |
 | `paciente_dias` | `BIGINT` | Não | `not_null`, `teste_volume_paciente_dia` | Total de paciente-dias daquele capítulo da CID na região e semana. |
+| `internacoes` | `BIGINT` | Não | `not_null`, `teste_supressao_celulas_pequenas` | Internações distintas (AIH) na célula. Só o grupo `SUP` pode ter menos de 5. |
 | `parcela` | `DOUBLE PRECISION` | Não | `not_null`, `teste_parcelas_cid (soma = 1.0 ± 0.001)` | Fração dos paciente-dias da semana explicada pelo capítulo: $\frac{\text{paciente\_dias}}{\sum \text{paciente\_dias da semana na região}}$. |
+| `construida_em` | `TIMESTAMPTZ` | Não | — | Carimbo de tempo de materialização do mart no dbt. |
+
+### 6.7b. `consumo.fato_internacao_analista`
+
+Fato por AIH generalizado para o papel `analista` (LGPD, `docs/e4/02-lgpd.md`). Grão: **1 linha por AIH publicada**. Não tem `n_aih`, município de residência nem competência. Toda combinação de `(semana_saida, cod_regiao_saude, cnes, faixa_permanencia, capitulo_cid)` tem pelo menos 5 linhas; a AIH que ficaria num grupo menor sobe de nível de generalização ou não é publicada.
+
+| Coluna | Tipo Postgres | Nulo? | Testes dbt | Descrição |
+| --- | --- | --- | --- | --- |
+| `semana_saida` | `DATE` | Não | `not_null`, `teste_k_anonimato_analista` | Segunda-feira da semana ISO da saída. |
+| `ano` | `BIGINT` | Não | — | Ano da semana. Usado pelo backfill anual. |
+| `cod_uf` | `TEXT` | Não | — | UF da região de saúde. |
+| `cod_regiao_saude` | `TEXT` | Não | `not_null`, `relationships -> dim_regiao_saude` | Região de saúde do hospital. |
+| `cnes` | `TEXT` | Sim | — | Hospital; nulo a partir do nível 2. |
+| `faixa_permanencia` | `TEXT` | Sim | `accepted_values` | `0`, `1-3`, `4-7`, `8-14`, `15-30` ou `31+` dias; nulo no nível 3. |
+| `capitulo_cid` | `TEXT` | Não | `not_null` | Capítulo da CID-10, ou `'SUP'` a partir do nível 1. |
+| `capitulo_nome` | `TEXT` | Não | — | Nome do capítulo, ou do grupo suprimido. |
+| `valor_total` | `NUMERIC` | Não | — | Valor pago pela AIH (atributo, não entra na chave do k). |
+| `nivel_generalizacao` | `INTEGER` | Não | `accepted_values [0,1,2,3]` | 0 = como veio; 1 = capítulo suprimido; 2 = sem hospital; 3 = sem faixa. |
 | `construida_em` | `TIMESTAMPTZ` | Não | — | Carimbo de tempo de materialização do mart no dbt. |
 
 ### 6.8. `consumo.sla` e `consumo.controle_freshness`

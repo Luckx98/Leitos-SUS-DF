@@ -1,0 +1,49 @@
+Risco de reidentificação — 2026-12-02
+
+1a. Arquivo original do DATASUS, fora do repositório (RDDF2501.dbc, 20996 AIHs, 113 colunas)
+  combinação                                                     registros    k = 1    k < 5
+  NASC + SEXO + CEP                                                  20996    70.8%    98.3%
+  NASC + SEXO + MUNIC_RES                                            20996    51.3%    90.1%
+  NASC + SEXO + CNES (hospital)                                      20996    64.8%    94.3%
+  IDADE + SEXO + RACA_COR + MUNIC_RES                                20996     6.5%    16.2%
+    + CNES + DT_INTER                                                20996    83.4%    99.5%
+    + DT_SAIDA (o que o recorte ainda tem)                           20996    96.0%   100.0%
+  NASC preenchido em 20996 de 20996
+  CEP preenchido em 20996 de 20996
+  RACA_COR preenchido em 20996 de 20996
+
+1b. Recorte versionado no git (RDDF2501.dbf, 20996 AIHs, 27 colunas)
+  combinação                                                     registros    k = 1    k < 5
+  NASC + SEXO + CEP                                                coluna ausente no arquivo
+  NASC + SEXO + MUNIC_RES                                          coluna ausente no arquivo
+  NASC + SEXO + CNES (hospital)                                    coluna ausente no arquivo
+  IDADE + SEXO + RACA_COR + MUNIC_RES                                20996     4.4%    11.9%
+    + CNES + DT_INTER                                                20996    78.6%    99.2%
+    + DT_SAIDA (o que o recorte ainda tem)                           20996    94.6%   100.0%
+  NASC preenchido em 0 de 20996 (coluna ausente)
+  CEP preenchido em 0 de 20996 (coluna ausente)
+  RACA_COR preenchido em 0 de 20996
+
+2. Origem (public.internacao, 20995 registros)
+  combinação                                                     registros    k = 1    k < 5
+  idade + sexo + raça/cor + município de residência                  20995     4.4%    11.9%
+    + hospital + data de internação                                  20995    78.6%    99.2%
+    + data de saída (o que a origem guarda)                          20995    94.6%   100.0%
+
+3a. Fato por AIH no consumo (só o dono lê) (consumo.fato_internacao, 20995 registros)
+  combinação                                                     registros    k = 1    k < 5
+  município + hospital + saída + permanência                         20995    34.2%    67.6%
+  hospital + saída + permanência (o que o analista lia até a 0010)     20995    22.2%    52.6%
+  hospital + saída + permanência + CID                               20995    85.6%    99.1%
+
+3b. Fato generalizado do analista (consumo.fato_internacao_analista, 20886 registros)
+  combinação                                                     registros    k = 1    k < 5
+  hospital + semana                                                  20886     0.0%     0.0%
+  hospital + semana + faixa + capítulo (chave do k-anonimato)        20886     0.0%     0.0%
+  generalização: nível 0: 13151, nível 1: 6549, nível 2: 714, nível 3: 472; não publicadas: 109 de 20995 (0.5%)
+
+4. Células de causa (lugar × semana × capítulo da CID-10), k mínimo = 5
+  sem supressão, grão região  :   1875 células;    849 com menos de 5 internações (45.3%);    405 com uma só (21.6%)
+  publicado,      grão região  :   1185 linhas;    159 grupos suprimidos; 6.1% do paciente-dia no grupo suprimido
+  sem supressão, grão hospital:   3551 células;   2064 com menos de 5 internações (58.1%);   1028 com uma só (28.9%)
+  publicado,      grão hospital:   1912 linhas;    425 grupos suprimidos; 13.9% do paciente-dia no grupo suprimido

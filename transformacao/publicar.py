@@ -32,6 +32,7 @@ FATOS = {
     "ocupacao_semana_estabelecimento": "ano",
     "causa_semana_estabelecimento": "ano",
     "fato_internacao": "extract(year from dt_saida)",
+    "fato_internacao_analista": "ano",
 }
 
 
