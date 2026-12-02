@@ -29,6 +29,8 @@ DIMENSOES = (
 FATOS = {
     "ocupacao_semana_regiao": "ano",
     "causa_semana_regiao": "ano",
+    "ocupacao_semana_estabelecimento": "ano",
+    "causa_semana_estabelecimento": "ano",
     "fato_internacao": "extract(year from dt_saida)",
 }
 

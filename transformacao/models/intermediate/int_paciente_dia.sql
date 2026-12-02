@@ -3,6 +3,7 @@
 -- dt_internacao seria a data original, não o início deste período (mesma regra da L4).
 with estadia as (
     select
+        cnes,
         cod_regiao_saude,
         cod_uf,
         capitulo_cid,
@@ -14,6 +15,7 @@ with estadia as (
       and cod_regiao_saude is not null
 )
 select
+    e.cnes,
     e.cod_regiao_saude,
     e.cod_uf,
     e.capitulo_cid,

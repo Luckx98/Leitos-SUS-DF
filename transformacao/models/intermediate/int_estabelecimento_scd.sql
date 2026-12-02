@@ -14,6 +14,7 @@ with versoes as (
             when v.cod_municipio = '530010' then df.cod_regiao_saude
             else m.cod_regiao_saude
         end as cod_regiao_saude,
+        df.nome_fantasia,
         v.tipo_unidade,
         v.tipo_gestao,
         v.natureza_juridica,
@@ -36,6 +37,7 @@ select
     end as valido_ate,
     cod_municipio,
     cod_regiao_saude,
+    nome_fantasia,
     tipo_unidade,
     tipo_gestao,
     natureza_juridica,
