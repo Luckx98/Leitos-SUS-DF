@@ -169,6 +169,17 @@ scripts/demo_etl_reverso.sh   # envia, derruba a fila, reenvia e confere com o c
 
 Decisão e medição: [docs/e4/04-etl-reverso.md](docs/e4/04-etl-reverso.md).
 
+### Catálogo e linhagem (E4)
+
+O catálogo do dbt (modelos, colunas, testes e grafo) é publicado em <https://luckx98.github.io/Leitos-SUS-DF/dbt/>. A [linhagem da fonte ao consumidor](docs/e4/linhagem.md) vai do arquivo no FTP do DATASUS até o painel e a fila de regulação, e é gerada do manifest do dbt. O deploy do site para se ela estiver desatualizada. Depois de mudar fontes, modelos ou exposures:
+
+```bash
+scripts/gerar_catalogo.sh --so-linhagem   # só a página de linhagem (não precisa de dados)
+scripts/gerar_catalogo.sh                 # também o catálogo com os tipos das colunas (perfil e3 no ar)
+```
+
+Detalhes: [docs/e4/05-catalogo-e-linhagem.md](docs/e4/05-catalogo-e-linhagem.md).
+
 ### Controle de acesso (E4)
 
 A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` não lê o fato por AIH: lê `fato_internacao_analista`, com semana, faixa de permanência e capítulo, e k-anonimato (k = 5) testado no dbt. Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).

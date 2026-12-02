@@ -1,0 +1,25 @@
+Catálogo e linhagem — 2026-12-02
+Decisão em docs/e4/05-catalogo-e-linhagem.md.
+
+1. Como no CI: Python 3.11 limpo, só dbt-core 1.11.9 + dbt-duckdb 1.11.1, sem banco
+   dbt parse; python -m governanca.linhagem --conferir   → "confere com o manifest"
+   dbt docs generate --static --empty-catalog              → static_index.html, 2,9 MB
+   mkdocs build --strict (com Mermaid)                     → sem aviso; diagrama em e4/linhagem/
+
+2. Conteúdo do manifest
+   32 modelos, 9 fontes (9 de 9 com fonte_publica, carregado_por, origem_oltp, lakehouse),
+   4 exposures (painel_leitor, etl_reverso, gestor_regional, analista), 109 testes.
+   Colunas com descrição: 81 (eram 6), de 21 doc blocks em transformacao/models/_colunas.md.
+   Modelos com descrição: 32 de 32 (eram 16, só os marts).
+
+3. Perfil e3 subido do zero na amostra (projeto Compose isolado)
+   dbt build: PASS=142 ERROR=0 (NO-OP=4 são os exposures).
+   scripts/gerar_catalogo.sh --so-linhagem → página gerada, idêntica à do CI.
+   scripts/gerar_catalogo.sh               → catálogo com tipos (ocupacao: DOUBLE), 3,0 MB;
+                                              página idêntica à do CI.
+
+4. A trava do deploy
+   Linha acrescentada à mão em docs/e4/linhagem.md → --conferir sai com 1
+   ("está desatualizada"); página restaurada → sai com 0.
+
+5. Testes unitários: 62, OK (4 novos do gerador em tests/test_linhagem.py).

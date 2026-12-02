@@ -8,6 +8,11 @@ on:
       - "mkdocs.yml"
       - "requirements-docs.txt"
       - ".github/workflows/pages.yml"
+      # Catálogo do dbt e linhagem gerada (E4)
+      - "transformacao/models/**"
+      - "transformacao/macros/**"
+      - "transformacao/dbt_project.yml"
+      - "governanca/linhagem.py"
   workflow_dispatch:
 
 permissions:
@@ -39,8 +44,30 @@ jobs:
       - name: Instalar dependências da documentação
         run: pip install -r requirements-docs.txt
 
+      - name: Instalar dbt (catálogo e linhagem)
+        run: pip install dbt-core==1.11.9 dbt-duckdb==1.11.1
+
+      # A linhagem publicada é derivada do manifest do dbt; se alguém mudou
+      # fontes, modelos ou exposures sem gerar a página de novo, o deploy para.
+      - name: Conferir a linhagem gerada
+        env:
+          DUCKDB_PATH: ${{ runner.temp }}/catalogo.duckdb
+        run: |
+          dbt parse --project-dir transformacao --profiles-dir transformacao
+          python -m governanca.linhagem --conferir
+
       - name: Gerar site MkDocs
         run: mkdocs build --strict
+
+      # Catálogo do dbt (descrições, testes, grafo de linhagem modelo a modelo),
+      # sem banco: --empty-catalog dispensa os dados; os tipos ficam de fora.
+      - name: Gerar catálogo do dbt em site/dbt/
+        env:
+          DUCKDB_PATH: ${{ runner.temp }}/catalogo.duckdb
+        run: |
+          dbt docs generate --project-dir transformacao --profiles-dir transformacao --static --empty-catalog
+          mkdir -p site/dbt
+          cp transformacao/target/static_index.html site/dbt/index.html
 
       - name: Configurar Pages
         uses: actions/configure-pages@v5

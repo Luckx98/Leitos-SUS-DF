@@ -2,6 +2,8 @@
 
 Este documento descreve todas as estruturas de dados da plataforma **Leitos SUS-DF**, cobrindo desde os arquivos brutos do DATASUS até a camada analítica de consumo e o experimento vetorial.
 
+O catálogo gerado do projeto dbt (modelos, colunas, testes e grafo) está em <https://luckx98.github.io/Leitos-SUS-DF/dbt/>, e a linhagem da fonte ao consumidor em [Linhagem (gerada)](e4/linhagem.md). Ver [Catálogo e linhagem](e4/05-catalogo-e-linhagem.md).
+
 ---
 
 ## 1. Visão Geral das Camadas de Dados

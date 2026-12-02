@@ -22,6 +22,7 @@ models:
       paciente-dias, leito-dias, ocupação do período (razão das somas) e pico.
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -29,13 +30,27 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: ano
+        description: "{{ doc('ano') }}"
         tests: [not_null]
       - name: semanas_acima_de_85
+        description: "{{ doc('semanas_acima_de_85') }}"
         tests: [not_null]
       - name: leito_dias
+        description: "{{ doc('leito_dias') }}"
         tests: [not_null]
       - name: ocupacao_periodo
+        description: "{{ doc('ocupacao_periodo') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: semanas
+        description: "{{ doc('semanas') }}"
+      - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
+      - name: pico_ocupacao
+        description: "{{ doc('pico_ocupacao') }}"
+      - name: limiar_ocupacao
+        description: "{{ doc('limiar_ocupacao') }}"
 
   - name: metrica_estabelecimento_ano
     description: >
@@ -43,8 +58,10 @@ models:
       anuais da região.
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -52,11 +69,26 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: ano
+        description: "{{ doc('ano') }}"
         tests: [not_null]
       - name: semanas_acima_de_85
+        description: "{{ doc('semanas_acima_de_85') }}"
         tests: [not_null]
       - name: ocupacao_periodo
+        description: "{{ doc('ocupacao_periodo') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: semanas
+        description: "{{ doc('semanas') }}"
+      - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
+      - name: leito_dias
+        description: "{{ doc('leito_dias') }}"
+      - name: pico_ocupacao
+        description: "{{ doc('pico_ocupacao') }}"
+      - name: limiar_ocupacao
+        description: "{{ doc('limiar_ocupacao') }}"
 
   - name: metrica_causa_excesso_regiao_ano
     description: >
@@ -64,13 +96,21 @@ models:
       acima do limiar e a parcela do capítulo. Herda a supressão (grupo SUP).
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias_excesso
+        description: "{{ doc('paciente_dias_excesso') }}"
         tests: [not_null]
       - name: parcela_excesso
+        description: "{{ doc('parcela_excesso') }}"
         tests: [not_null]
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: semanas_acima_de_85
+        description: "{{ doc('semanas_acima_de_85') }}"
 
   - name: metrica_causa_excesso_estabelecimento_ano
     description: >
@@ -78,10 +118,20 @@ models:
       paciente-dias nas semanas acima do limiar e a parcela do capítulo.
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias_excesso
+        description: "{{ doc('paciente_dias_excesso') }}"
         tests: [not_null]
       - name: parcela_excesso
+        description: "{{ doc('parcela_excesso') }}"
         tests: [not_null]
+      - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: semanas_acima_de_85
+        description: "{{ doc('semanas_acima_de_85') }}"

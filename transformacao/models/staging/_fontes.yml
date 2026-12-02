@@ -1,16 +1,93 @@
 version: 2
 
+# Linhagem antes do dbt (E4). Cada fonte diz, em `meta`, de onde veio:
+#   fonte_publica  → arquivo do DATASUS (ou da Squad) que o loader lê
+#   carregado_por  → função do loader que grava na origem
+#   origem_oltp    → tabela do Postgres (schema public, insert-only, ADR 0001)
+#   lakehouse      → tabela Iceberg do caminho de lote (ADR 0002), ou nula se
+#                    a referência é copiada direto da origem por transformacao/fontes.py
+#   derivada_de    → (opcional) tabela do lakehouse de que esta é calculada
+# fonte_publica aceita uma lista quando a tabela recebe de mais de uma fonte.
+# `governanca/linhagem.py` lê isto do manifest.json e gera docs/e4/linhagem.md.
+
 sources:
   - name: bronze
-    description: Snapshot atual de lote.* e cópia das tabelas de referência da origem.
+    description: >
+      Entrada do dbt. As tabelas de movimento são visões sobre o snapshot atual de
+      lote.* (Iceberg no SeaweedFS, lido com iceberg_scan); as referências são
+      copiadas da origem. Registradas por transformacao/fontes.py antes de cada build.
     schema: bronze
     tables:
-      - name: carga
       - name: internacao
-      - name: leito
+        description: AIH paga, uma linha por AIH, competência e data de saída.
+        meta:
+          fonte_publica: "SIH/SUS RD — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Dados/RD{UF}{AAMM}.dbc"
+          carregado_por: loader/sih.py (processar_rd)
+          origem_oltp: public.internacao
+          lakehouse: lote.internacao
       - name: estabelecimento_versao
+        description: Versão do cadastro do estabelecimento a partir de uma competência (gestão, natureza, município).
+        meta:
+          fonte_publica: "CNES ST — ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/ST/ST{UF}{AAMM}.dbc"
+          carregado_por: loader/cnes.py (processar_st)
+          origem_oltp: public.estabelecimento_versao
+          lakehouse: lote.estabelecimento_versao
+      - name: leito
+        description: Leitos por estabelecimento, tipo e competência (existentes, contratados, SUS).
+        meta:
+          fonte_publica: "CNES LT — ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/LT/LT{UF}{AAMM}.dbc"
+          carregado_por: loader/cnes.py (processar_lt)
+          origem_oltp: public.leito
+          lakehouse: lote.leito
+      - name: carga
+        description: Controle de carga, um registro por arquivo carregado (fonte, UF, competência, sha256, situação).
+        meta:
+          fonte_publica:
+            - "SIH/SUS RD — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Dados/RD{UF}{AAMM}.dbc"
+            - "CNES ST — ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/ST/ST{UF}{AAMM}.dbc"
+            - "CNES LT — ftp.datasus.gov.br/dissemin/publicos/CNES/200508_/Dados/LT/LT{UF}{AAMM}.dbc"
+            - "TAB_SIH — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/TAB_SIH.zip"
+            - "curada pela Squad — dados/referencia/estabelecimento_regiao_saude_df.csv"
+          carregado_por: loader/carga.py (carregar_arquivo)
+          origem_oltp: public.carga
+          lakehouse: lote.carga
       - name: maturidade
-      - name: municipio
+        description: >
+          Meses de saída marcados como provisórios (a AIH ainda pode chegar), calculados
+          no lakehouse a partir de lote.internacao pela janela de dado atrasado.
+        meta:
+          fonte_publica: "SIH/SUS RD — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Dados/RD{UF}{AAMM}.dbc"
+          carregado_por: lakehouse/janela.py (calcular_maturidade)
+          origem_oltp: public.internacao
+          lakehouse: lote.maturidade
+          derivada_de: lote.internacao
       - name: cid
+        description: CID-10 com descrição.
+        meta:
+          fonte_publica: "TAB_SIH — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/TAB_SIH.zip"
+          carregado_por: loader/referencias.py
+          origem_oltp: public.cid
+          lakehouse: null
+      - name: municipio
+        description: Municípios com UF e região de saúde.
+        meta:
+          fonte_publica: "TAB_SIH — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/TAB_SIH.zip"
+          carregado_por: loader/referencias.py
+          origem_oltp: public.municipio
+          lakehouse: null
       - name: regiao_saude
+        description: Regiões de saúde do DF e de Goiás.
+        meta:
+          fonte_publica: "TAB_SIH — ftp.datasus.gov.br/dissemin/publicos/SIHSUS/200801_/Auxiliar/TAB_SIH.zip"
+          carregado_por: loader/referencias.py
+          origem_oltp: public.regiao_saude
+          lakehouse: null
       - name: estabelecimento_regiao_df
+        description: >
+          Região de saúde de cada hospital do DF, que o CNES não traz (o DF é um município só).
+          Tabela curada pela Squad.
+        meta:
+          fonte_publica: "curada pela Squad — dados/referencia/estabelecimento_regiao_saude_df.csv"
+          carregado_por: loader/referencias.py
+          origem_oltp: public.estabelecimento_regiao_df
+          lakehouse: null

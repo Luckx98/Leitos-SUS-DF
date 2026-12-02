@@ -10,6 +10,7 @@ models:
       - name: sk_estabelecimento
         tests: [not_null, unique]
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: valido_de
         tests: [not_null]
@@ -20,6 +21,7 @@ models:
               arguments:
                 values: ["E", "M", "D", "S", "F", "Z"]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - relationships:
               arguments:
@@ -30,18 +32,22 @@ models:
     description: Uma linha por semana ISO e por UF, com a marca de mês provisório daquela UF.
     columns:
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
         tests: [not_null]
 
   - name: dim_regiao_saude
     description: Uma linha por região de saúde.
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests: [not_null, unique]
       - name: nome
         tests: [not_null]
       - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
         tests: [not_null]
 
   - name: dim_cid
@@ -50,6 +56,7 @@ models:
       - name: cod_cid
         tests: [not_null, unique]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
 
   - name: fato_internacao
@@ -74,6 +81,7 @@ models:
                 to: ref('dim_cid')
                 field: cod_cid
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - relationships:
               arguments:
@@ -86,6 +94,7 @@ models:
       paciente-dia ÷ (leitos SUS cadastrados × 7). acima_de_85 responde à pergunta da E1.
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -93,15 +102,30 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: leitos_sus
+        description: "{{ doc('leitos_sus') }}"
         tests: [not_null]
       - name: acima_de_85
+        description: "{{ doc('acima_de_85') }}"
         tests: [not_null]
       - name: construida_em
+        description: "{{ doc('construida_em') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: leitos_ocupados_estimados
+        description: "{{ doc('leitos_ocupados_estimados') }}"
+      - name: ocupacao
+        description: "{{ doc('ocupacao') }}"
+      - name: provisoria
+        description: "{{ doc('provisoria') }}"
 
   - name: causa_semana_regiao
     description: >
@@ -110,6 +134,7 @@ models:
       internações somam-se no grupo suprimido (LGPD).
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -117,10 +142,13 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: internacoes
         description: >
@@ -136,10 +164,12 @@ models:
       Ocupação estimada = paciente-dia ÷ (leitos SUS × 7).
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: estabelecimento
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -147,13 +177,29 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: leitos_sus
+        description: "{{ doc('leitos_sus') }}"
         tests: [not_null]
       - name: acima_de_85
+        description: "{{ doc('acima_de_85') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: leitos_ocupados_estimados
+        description: "{{ doc('leitos_ocupados_estimados') }}"
+      - name: ocupacao
+        description: "{{ doc('ocupacao') }}"
+      - name: provisoria
+        description: "{{ doc('provisoria') }}"
+      - name: construida_em
+        description: "{{ doc('construida_em') }}"
 
   - name: causa_semana_estabelecimento
     description: >
@@ -162,8 +208,10 @@ models:
       internações somam-se no grupo suprimido (LGPD).
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -171,10 +219,13 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: internacoes
         description: >
@@ -194,6 +245,7 @@ models:
       - name: semana_saida
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:

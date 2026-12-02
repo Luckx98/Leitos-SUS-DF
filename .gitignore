@@ -75,3 +75,6 @@ htmlcov/
 .coverage
 .coverage.*
 coverage.xml
+
+# Catálogo do dbt gerado por scripts/gerar_catalogo.sh (o Pages publica o do CI)
+medicoes/catalogo_dbt.html
