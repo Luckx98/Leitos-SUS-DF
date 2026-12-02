@@ -16,7 +16,9 @@ Plataforma de dados do Grupo 01 de Banco de Dados 2 (UnB/FCTE, 2026/2). Ela cruz
 FONTES ──► MIGRAÇÕES ──► CARGA ──► BANCO DE ORIGEM ──► LOTE e CDC ──► LAKEHOUSE (ICEBERG)
                                                               │
                                                               ▼
-                                                    dbt (estrela semanal) ──► consumo ──► painel
+              dbt (estrela semanal + métricas) ──► consumo ──► painel, gestor, analista
+                                                       │
+                                                       └──► ETL reverso ──► fila da Central de Regulação
 ```
 
 (`LOTE` e `CDC` são dois caminhos paralelos, não um passo único — ver o diagrama em [docs/index.md](docs/index.md) ou no [site publicado](https://luckx98.github.io/Leitos-SUS-DF/).)
@@ -29,6 +31,7 @@ FONTES ──► MIGRAÇÕES ──► CARGA ──► BANCO DE ORIGEM ──►
 - **CDC:** Debezium lê o WAL lógico e publica no Redpanda; um consumidor Python grava no Iceberg com latência de segundos.
 - **LAKEHOUSE (ICEBERG):** os dois caminhos escrevem o mesmo esquema, em namespaces separados (`lote.*` e `cdc.*`), para poderem ser reconciliados e comparados. Decisão e medições no [ADR 0002](docs/adr/0002-lote-incremental-e-cdc-sobre-iceberg.md).
 - **CAMADA ANALÍTICA:** o dbt lê `lote.*`, monta a estrela da semana e publica no schema `consumo`. O Dagster agenda, repete a publicação que falha e preenche um ano. O painel lê só `consumo`. O experimento vetorial guarda a frase desse mart no pgvector; o cosseno não substitui o limiar de 85%. Decisão no [ADR 0003](docs/adr/0003-estrela-semanal-sobre-dbt.md) e no [ADR 0004](docs/adr/0004-cosseno-nao-e-o-limiar.md).
+- **CONSUMO GOVERNADO (E4):** cada métrica tem uma definição só (macros do dbt), publicada no `consumo` com catálogo. Cada consumidor tem login com privilégio mínimo, e o gestor vê só a sua região (RLS). O ETL reverso empurra as semanas acima de 85% para a fila da Central de Regulação. A LGPD define retenção, descarte e supressão de células pequenas. A linhagem vai do FTP do DATASUS ao consumidor. Decisão no [ADR 0005](docs/adr/0005-dado-disponibilizado-por-metricas-publicadas-e-push.md); visão geral em [docs/e4/index.md](docs/e4/index.md).
 
 ## Componentes
 
@@ -37,8 +40,15 @@ FONTES ──► MIGRAÇÕES ──► CARGA ──► BANCO DE ORIGEM ──►
 | PostgreSQL 16 + pgvector | banco de origem insert-only, com `wal_level=logical`; a extensão `vector` guarda o experimento semântico |
 | Alembic                  | migrações versionadas em `alembic/versions/`                                                             |
 | Loader (Python 3.11)     | download do FTP do DATASUS, validação e carga em `loader/`                                               |
-| Docker Compose           | sobe banco, migrações e carga com um comando                                                             |
-| MkDocs Material          | documentação publicada no GitHub Pages                                                                   |
+| SeaweedFS                | armazenamento de objetos compatível com S3, onde ficam os arquivos brutos e as tabelas Iceberg          |
+| Iceberg (`pyiceberg`)    | formato das tabelas `lote.*` e `cdc.*`, com catálogo SQL no Postgres                                     |
+| Debezium + Redpanda      | captura de mudanças (CDC) do WAL e fila de eventos, perfil `e2`                                          |
+| dbt + DuckDB             | camadas staging, intermediate e marts, métricas e testes; publica no schema `consumo`                    |
+| Dagster                  | agenda diária, retry, backfill por ano, ETL reverso e descarte do bruto (porta 3000)                    |
+| Streamlit                | painel de ocupação, lendo só as métricas publicadas (porta 8501)                                         |
+| Fila de regulação        | serviço que recebe o ETL reverso, com banco próprio (porta 8600)                                         |
+| Docker Compose           | sobe tudo por perfil (`e2`, `e3`, `lgpd`) com um comando                                                 |
+| MkDocs Material          | documentação, linhagem e catálogo do dbt publicados no GitHub Pages                                     |
 
 ## Equipe
 
@@ -259,7 +269,7 @@ Abra <http://127.0.0.1:8000>. O MkDocs atualiza a página automaticamente quando
 ```text
 alembic/versions/   migrações do banco (0001–0011)
 loader/             download, validação e carga das fontes do DATASUS
-tests/              testes do loader
+tests/              testes unitários (loader, lakehouse, CDC, LGPD, fila de regulação, linhagem)
 dados/amostra/      recorte versionado (DF, 01/2025) para subir sem rede
 dados/referencia/   região de saúde dos hospitais do DF (tabela curada)
 sql/caracterizacao/ medição de volume, escrita, leitura e defasagem
@@ -270,7 +280,7 @@ transformacao/      projeto dbt: staging, intermediate, marts, métricas (macros
 orquestracao/       Dagster: agenda diária, retry e backfill por ano
 painel/             Streamlit da pergunta de ocupação (lê as métricas publicadas)
 semantico/          experimento: frase do mart, embedding local e cosseno no pgvector
-governanca/         controle de acesso, retenção, descarte e medição de reidentificação (E4)
+governanca/         controle de acesso, retenção, descarte, reidentificação e linhagem (E4)
 reverso/            ETL reverso: alertas de ocupação para a fila da Central de Regulação (E4)
 regulacao/          fila da Central de Regulação, o sistema que recebe o ETL reverso (E4)
 infra/              configuração do Debezium e do SeaweedFS

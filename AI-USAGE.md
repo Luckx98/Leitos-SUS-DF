@@ -2,7 +2,7 @@
 
 Registro de uso de assistentes e agentes de IA no Projeto Integrado.
 
-Este arquivo cumpre a [Política de Uso de IA](https://unb-bd2.github.io/Disciplina/uso-de-ia/)
+Este arquivo cumpre a [Política de Uso de IA](https://unb-bd2.github.io/PlanoEnsino/uso-de-ia/)
 da disciplina. Ele não é confissão nem formalidade: é o mesmo tipo de registro
 que um ADR faz para decisões de arquitetura.
 
@@ -311,3 +311,214 @@ tradução. Registre o que produziu artefato ou mudou uma decisão.
   `medicoes/e3/vetor_2026-11-11.txt`.
 - **Quem revisou:** ainda não. A entrada é desta sessão; outro integrante ainda
   não leu o diff.
+
+### 2026-12-01 — Controle de acesso da E4 (privilégio mínimo, RLS e recorte de coluna)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `alembic/versions/0009_controle_de_acesso.py`, `transformacao/publicar.py`,
+  `governanca/demo_acesso.py`, `scripts/demo_acesso.sh`, `docker-compose.yml`,
+  `Dockerfile`, `.env.example`, `docs/e4/`, `mkdocs.yml`, `README.md`,
+  `medicoes/e4/`.
+- **O que foi pedido:** avaliar o repositório contra as entregas E1–E4 e, em
+  seguida, implementar o item de controle de acesso da E4.
+- **O que foi aproveitado:** papéis `painel_leitor`, `gestor_regional`/`gestor_central`
+  e `analista`; RLS por região de saúde nos quatro agregados de `consumo`;
+  `GRANT` por coluna em `fato_internacao` sem `n_aih` e `municipio_residencia`;
+  revogação de `CONNECT` e `USAGE` concedidos a `PUBLIC`; a função
+  `acesso.aplicar_politicas()`, chamada no fim de toda publicação, porque o
+  `publicar` recria as tabelas e o `GRANT` morre com elas; painel conectando
+  como `painel_leitor`. No teste do backfill apareceu um erro do PR #10:
+  `filtrar_anos('semana')` era ambíguo em `ocupacao_semana_estabelecimento`
+  e quebrava o `dbt build` sempre que havia filtro de ano; passou a
+  `filtrar_anos('s.semana')`.
+- **O que não foi aproveitado:** `ALTER DEFAULT PRIVILEGES`, que daria leitura
+  à tabela recém-criada antes de a RLS ser ligada; tirar o superusuário do
+  loader, do lote e do dbt (fica como limite conhecido em `docs/e4/01-controle-de-acesso.md`).
+- **Como foi verificado:** perfil `e3` subido do zero, em volumes novos, na
+  amostra; `scripts/demo_acesso.sh` conecta com cada login e confere leitura e
+  negação; saída em `medicoes/e4/`.
+- **Quem revisou:** ainda não. Outro integrante precisa ler o diff.
+
+### 2026-12-02 — Análise de LGPD da E4 (inventário, retenção, descarte e supressão)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `docs/e4/02-lgpd.md`, `alembic/versions/0010_lgpd.py`,
+  `governanca/retencao.py`, `governanca/descarte.py`,
+  `governanca/medir_reidentificacao.py`, `loader/cnes.py`, `loader/__main__.py`,
+  `lakehouse/brutos.py`, `orquestracao/definicoes.py`, `docker-compose.yml`,
+  `transformacao/macros/supressao.sql`, marts de causa, `int_paciente_dia`,
+  `transformacao/tests/teste_supressao_celulas_pequenas.sql`, `tests/test_lgpd.py`,
+  `README.md`, `docs/dicionario-de-dados.md`, `medicoes/e4/`.
+- **O que foi pedido:** fazer o item de LGPD da E4: dado pessoal identificado,
+  base legal, retenção e descarte.
+- **O que foi aproveitado:** a medição de reidentificação por camada (o
+  arquivo bruto versionado tem nascimento e CEP em 100% das linhas; 70,8% das
+  AIHs únicas por nascimento, sexo e CEP); o inventário por camada; a base legal
+  (art. 11, II, "c" e art. 13 no projeto acadêmico; art. 11, II, "b" na
+  operação pela SES-DF); a retenção (bruto 6 meses, microdado 5 anos completos
+  mais o corrente); o descarte em origem, lakehouse (com expiração de snapshots
+  e remoção física dos Parquet e manifestos), bruto e consumo, registrado em
+  `lgpd.descarte`; a rotina mensal do bruto no Dagster; a supressão de células
+  de causa com menos de 5 internações; a retirada do CPF de pessoa física das
+  rejeições do CNES.
+- **O que não foi aproveitado:** agendar o descarte do microdado (fica manual,
+  com simulação, por ser irreversível); confiar no `dbt build` para limpar o
+  consumo — no teste o build falhou com o mart vazio e o fato antigo ficou,
+  então o descarte passou a apagar `consumo.fato_internacao` direto. A primeira
+  versão do loader pulava todo RD anterior ao corte do bruto, o que impediria
+  uma carga completa do zero; passou a pular só o RD já carregado.
+- **Como foi verificado:** perfil `e3` subido do zero, em volumes novos, na
+  amostra: `dbt build` com 102 passos; 47 testes unitários; descarte simulado e
+  executado (origem, `lote.internacao` e `consumo.fato_internacao` de 20.995
+  para 0 linhas, 10 Parquet antigos apagados, bucket vazio); loader e lote
+  rodados de novo sem trazer o RD de volta; job `descarte_bruto` do Dagster;
+  painel sem erro com o grupo suprimido; controle de acesso 17 de 17.
+- **Quem revisou:** ainda não. A base legal e a decisão sobre a amostra no git
+  precisam de revisão da Squad.
+
+### 2026-12-02 — Amostra sem identificadores e fato generalizado do analista (LGPD)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `governanca/gerar_amostra.py`, `dados/amostra/` (`RDDF2501.dbf` e
+  `STDF2501.dbf` no lugar dos `.dbc` originais), `loader/dbf.py`, `loader/sih.py`,
+  `loader/cnes.py`, `loader/__main__.py`, `lakehouse/brutos.py`, `governanca/retencao.py`,
+  `transformacao/models/marts/fato_internacao_analista.sql`,
+  `transformacao/tests/teste_k_anonimato_analista.sql`,
+  `alembic/versions/0011_analista_generalizado.py`, `governanca/demo_acesso.py`,
+  `governanca/medir_reidentificacao.py`, `tests/test_amostra.py`, documentação da E1 e da E4.
+- **O que foi pedido:** resolver os dois achados da análise de LGPD: a amostra
+  com nascimento e CEP no repositório público, e o analista lendo o fato por AIH.
+- **O que foi aproveitado:** o recorte com só as colunas que o loader lê, com
+  sha256 do original conferido e comparação linha a linha; o loader aceitando
+  `.dbf`; o mart generalizado com k-anonimato em degraus (capítulo, hospital,
+  faixa, supressão) e o capítulo na chave, para não refazer as células
+  suprimidas; a migração `0011` reescrevendo `acesso.aplicar_politicas()`.
+- **O que não foi aproveitado:** a primeira recomendação dizia que o recorte
+  ficaria "sem campos pessoais"; a medição mostrou 94,6% de internações ainda
+  únicas, e a Squad escolheu o recorte mínimo sabendo disso (risco aceito, em
+  `docs/e4/02-lgpd.md`). Reescrever o histórico do git, que mudaria as tags
+  `e1`–`e3`, ficou de fora.
+- **Como foi verificado:** perfil `e3` subido do zero com o recorte: mesma
+  carga (20.995 internações, 1 rejeição, 28 semanas, maior ocupação de 74%);
+  `dbt build` com 111 passos; 52 testes unitários; analista com 0,0% de AIHs
+  únicas e menor grupo de 5; 17 de 17 no controle de acesso; painel sem erro;
+  `0011` revertida e reaplicada.
+- **Quem revisou:** ainda não. O risco aceito da amostra precisa da concordância
+  da Squad.
+
+### 2026-12-02 — Correção da amostra versionada (`.dbf` fora do git)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `.gitignore`, `dados/amostra/RDDF2501.dbf`, `dados/amostra/STDF2501.dbf`.
+- **O que foi pedido:** continuar a E4 numa máquina nova; o teste isolado mostrou
+  o loader falhando no Q03 com a carga vazia.
+- **O que foi aproveitado:** o diagnóstico (o commit `08f3725` trocou os `.dbc`
+  por recortes `.dbf`, mas o `.gitignore` tinha `*.dbf`, e os recortes ficaram só
+  na máquina antiga); os recortes regerados com `governanca/gerar_amostra.py` a
+  partir dos `.dbc` do histórico (`35f3cac`); a exceção `!dados/amostra/*.dbf`.
+- **O que não foi aproveitado:** nada.
+- **Como foi verificado:** o script confere o sha256 do original e compara linha a
+  linha; o perfil `e3` subiu do zero com os mesmos números documentados na
+  máquina antiga (20.995 internações, 28 semanas, 111 passos do dbt).
+- **Quem revisou:** Cairo Florenço commitou; outro integrante ainda não leu o diff.
+
+### 2026-12-02 — Camada semântica e métrica única (E4)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `transformacao/macros/metricas.sql`, `transformacao/models/marts/metricas/`,
+  `int_semana.sql`, `ocupacao_semana_estabelecimento.sql`, testes singulares novos,
+  `transformacao/publicar.py`, `painel/app.py`, `painel/metricas.py`,
+  `alembic/versions/0012_camada_semantica.py`, `governanca/demo_acesso.py`,
+  `docs/e4/03-camada-semantica.md`, dicionário de dados, README, `medicoes/e4/`.
+- **O que foi pedido:** o item de consumo duplo da E4: cada métrica com definição
+  única, usada pelo painel e pelos outros consumidores.
+- **O que foi aproveitado:** macros como definição única (ocupação, limiar, leitos
+  da semana, semana provisória, leitos ocupados estimados); tabelas de métrica por
+  ano e o catálogo `metrica_definicao` publicados no `consumo` com RLS; o painel
+  lendo essas colunas e só juntando anos pelas regras do catálogo; testes de região
+  contra hospital e de anual contra semanal; a publicação por ano recusando mesclar
+  com esquema diferente.
+- **O que não foi aproveitado:** MetricFlow (consulta o DuckDB, fora da RLS);
+  tabela por intervalo de anos (quebraria no backfill por ano).
+- **Como foi verificado:** linha de base no commit anterior; consumo semanal e contas
+  do painel iguais byte a byte; limiar trocado para 0,5 mudando tudo junto; 8
+  cenários do painel no `AppTest`; acesso 22 de 22; 0012 desfeita e refeita.
+- **Quem revisou:** Cairo Florenço commitou; outro integrante ainda não leu o diff.
+
+### 2026-12-02 — ETL reverso para a fila da Central de Regulação (E4)
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `regulacao/`, `reverso/`, `orquestracao/definicoes.py`,
+  `alembic/versions/0013_etl_reverso.py`, `docker-compose.yml`, `Dockerfile`,
+  `.env.example`, `scripts/demo_etl_reverso.sh`, `tests/test_regulacao.py`,
+  `docs/e4/04-etl-reverso.md`, README, dicionário de dados, `medicoes/e4/`.
+- **O que foi pedido:** o item de ETL reverso da E4.
+- **O que foi aproveitado:** a fila como serviço próprio, com banco próprio e API
+  idempotente (andamento preservado, alerta retirado pela fonte); o asset do Dagster
+  que empurra a janela de 8 semanas uma vez por dia, com 3 tentativas e registro
+  em `reverso.envio`; o login `etl_reverso` com privilégio mínimo.
+- **O que não foi aproveitado:** a primeira página da fila mostrava o limiar de um
+  alerta retirado (50%) no título; foi corrigida.
+- **Como foi verificado:** demonstração com a fila derrubada e religada; 33
+  alertas com limiar 0,5 e 31 retirados pelo job diário a 0,85; 401 sem token;
+  acesso 28 de 28; 58 testes; 0013 desfeita e refeita. No teste, um job rodado
+  logo depois de o orquestrador subir corrompeu o banco de agendas do Dagster; o
+  script passou a esperar a interface responder.
+- **Quem revisou:** Cairo Florenço commitou; outro integrante ainda não leu o diff.
+
+### 2026-12-02 — Catálogo e linhagem 
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `transformacao/models/staging/_fontes.yml`, `_staging.yml`,
+  `_intermediate.yml`, `_exposicoes.yml`, `_colunas.md`, `_marts.yml`,
+  `_metricas.yml`, `governanca/linhagem.py`, `docs/e4/linhagem.md`,
+  `.github/workflows/pages.yml`, `scripts/gerar_catalogo.sh`, `tests/test_linhagem.py`,
+  `docs/e4/05-catalogo-e-linhagem.md`, `mkdocs.yml`, README.
+- **O que foi pedido:** o item de catálogo e linhagem da E4, da fonte ao consumo.
+- **O que foi aproveitado:** o caminho antes do dbt no `meta` das fontes; 4
+  exposures; 21 doc blocks descrevendo 81 colunas; a página de linhagem gerada do
+  manifest, com trava no deploy; o catálogo do dbt publicado em `/dbt/`.
+- **O que não foi aproveitado:** OpenLineage com Marquez (dois serviços a mais).
+- **Como foi verificado:** CI simulado num Python limpo, sem banco; catálogo com
+  tipos e página idêntica no ambiente real; página alterada de propósito fazendo o
+  `--conferir` falhar; `mkdocs build --strict`; 62 testes.
+- **Quem revisou:** Cairo Florenço commitou; outro integrante ainda não leu o diff.
+
+### 2026-12-02 — ADRs 0005 e 0006, gatilhos e revisão do portfólio 
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `docs/adr/0001` a `0006`, `reverso/medir_opcoes.py`,
+  `scripts/medir_disponibilizacao.sh`, `medicoes/e4/disponibilizacao_*`,
+  `medicoes/e4/backfill_ano_*`, `docs/e4/`.
+- **O que foi pedido:** fechar o portfólio de ADRs: o da E4, gatilhos que
+  faltavam, revisão dos antigos e o ADR livre.
+- **O que foi aproveitado:** o ADR 0005 com quatro alternativas medidas (CSV
+  agendado, MetricFlow e destino puxando, visões à mão, a escolhida); gatilhos no
+  0003 e no 0004; revisão dos gatilhos do 0001 ao 0004; o ADR 0006 sobre a troca
+  de tema, escolhido pela Squad como ADR livre; os ADRs 0001 a 0003 encurtados
+  para cerca de 1.000 palavras.
+- **O que não foi aproveitado:** dois pontos do 0006 que só a Squad saberia (o que
+  se tentou com o Lattes; quanto do atraso das tags veio da troca) ficaram fora,
+  em vez de inventados.
+- **Como foi verificado:** medições novas na amostra (CSV, consulta da janela,
+  envio, visão que impede a publicação, instalação do MetricFlow); o achado do
+  backfill reproduzido antes de virar gatilho; `mkdocs build --strict`.
+- **Quem revisou:** Cairo Florenço aceitou o ADR 0006 e commitou; outro integrante
+  ainda não leu os ADRs.
+
+### 2026-12-02 — Correção do backfill
+
+- **Ferramenta:** Claude Code (modelo Claude Opus 5.5), extensão do VS Code.
+- **Onde:** `orquestracao/demo_backfill.py`, `orquestracao/definicoes.py`,
+  `docs/e3/04-orquestracao.md`, `medicoes/e4/backfill_ano_2026-12-02.txt`.
+- **O que foi pedido:** corrigir o backfill.
+- **O que foi aproveitado:** a lista de anos
+  do backfill indo do primeiro dia de internação à última saída, com partições a
+  partir de 2020.
+- **O que não foi aproveitado:** a primeira versão dizia que o backfill de um ano
+  apagava outro ano. Ao conferir o código, o defeito era só na reconstrução ano a
+  ano, e os textos foram corrigidos. 
+- **Como foi verificado:** depois da correção, a reconstrução pelo backfill deu as
+  mesmas contagens da construção completa em todas as tabelas conferidas;
+  testes unitários; `mkdocs build --strict`.
+- **Quem revisou:** Cairo Florenço.
