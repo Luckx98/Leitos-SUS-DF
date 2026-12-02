@@ -58,7 +58,20 @@ def publicar(anos: list[int] | None = None, substituir: bool = False) -> None:
             _mesclar(con, url, nome, coluna, anos or [])
     _gravar_freshness(con, url)
     con.close()
+    _aplicar_politicas(url)
     log.info("consumo publicado (%s)", "substituição" if substituir else f"anos {anos}")
+
+
+def _aplicar_politicas(url: str) -> None:
+    """Reaplica GRANT e RLS (migração 0009): a tabela recriada nasce sem eles.
+
+    Falha alto se a função não existir. Publicar o consumo sem o controle de
+    acesso deixaria o painel sem leitura, não com leitura demais, mas o erro
+    certo é a migração que faltou.
+    """
+    with psycopg.connect(url, autocommit=True) as pg:
+        pg.execute("SELECT acesso.aplicar_politicas()")
+    log.info("controle de acesso reaplicado ao consumo")
 
 
 def _substituir(con: duckdb.DuckDBPyConnection, nome: str) -> None:

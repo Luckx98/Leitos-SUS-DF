@@ -148,6 +148,19 @@ Na amostra (DF, 01/2025) não precisa de rede. `MODO=completo` é o que produz a
 | `scripts/opcao_nula.sh`    | a mesma pergunta calculada direto na origem, sem dbt                 |
 | `scripts/demo_vetor.sh`    | compara o cosseno da frase do mart com o limiar de 85%               |
 
+### Controle de acesso (E4)
+
+A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` lê o fato por AIH sem `n_aih` e `municipio_residencia` (recorte de coluna). Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).
+
+| Login | Senha padrão (`.env`) | Acesso |
+| --- | --- | --- |
+| `leitos` | `POSTGRES_PASSWORD` | dono do banco: migrações, carga, lote, dbt e publicação |
+| `painel_leitor` | `PAINEL_PASSWORD` (`painel`) | agregados de `consumo`, só leitura |
+| `gestor_central` | `GESTOR_PASSWORD` (`gestor`) | agregados de `consumo`, só a região 53006 |
+| `analista` | `ANALISTA_PASSWORD` (`analista`) | dimensões e `fato_internacao` sem colunas identificadoras |
+
+Com o perfil `e3` no ar, `scripts/demo_acesso.sh` conecta com cada login e confere o que é lido e o que é negado. A saída fica em `medicoes/e4/`.
+
 ### Recomeçar do zero
 
 ```bash
@@ -180,6 +193,8 @@ A documentação completa está no [GitHub Pages do Leitos SUS-DF](https://luckx
 | ADR 0003 — estrela semanal sobre dbt   | [docs/adr/0003-estrela-semanal-sobre-dbt.md](docs/adr/0003-estrela-semanal-sobre-dbt.md)                                         |
 | ADR 0004 — cosseno não é o limiar      | [docs/adr/0004-cosseno-nao-e-o-limiar.md](docs/adr/0004-cosseno-nao-e-o-limiar.md)                                               |
 | Release da E3                          | [RELEASE-e3.md](RELEASE-e3.md)                                                                                                   |
+| Visão da E4 — plataforma governada     | [docs/e4/index.md](docs/e4/index.md)                                                                                             |
+| Controle de acesso                     | [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md)                                                             |
 | Uso de IA                              | [AI-USAGE.md](AI-USAGE.md)                                                                                                       |
 
 Para visualizar o site localmente:
@@ -196,7 +211,7 @@ Abra <http://127.0.0.1:8000>. O MkDocs atualiza a página automaticamente quando
 ## Estrutura principal
 
 ```text
-alembic/versions/   migrações do banco (0001–0006)
+alembic/versions/   migrações do banco (0001–0009)
 loader/             download, validação e carga das fontes do DATASUS
 tests/              testes do loader
 dados/amostra/      recorte versionado (DF, 01/2025) para subir sem rede
@@ -209,6 +224,7 @@ transformacao/      projeto dbt: staging, intermediate, marts e publicação no 
 orquestracao/       Dagster: agenda diária, retry e backfill por ano
 painel/             Streamlit da pergunta de ocupação
 semantico/          experimento: frase do mart, embedding local e cosseno no pgvector
+governanca/         demonstração do controle de acesso (E4)
 infra/              configuração do Debezium e do SeaweedFS
 scripts/            demonstrações e medições dos perfis e2 e e3
 sql/e3/             opção nula (SQL na origem) e índices do schema consumo

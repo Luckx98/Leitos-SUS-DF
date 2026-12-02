@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:unb-bd2.github.io)",
+      "Bash(chmod +x scripts/demo_acesso.sh)",
+      "Bash(docker compose *)",
+      "Bash(docker volume *)",
+      "Bash(git checkout *)",
+      "Bash(xargs -r docker rmi)",
+      "Bash(git stash *)",
+      "Bash(git switch *)"
+    ]
+  }
+}

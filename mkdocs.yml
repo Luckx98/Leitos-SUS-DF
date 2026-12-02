@@ -59,6 +59,9 @@ nav:
       - Banco vetorial: e3/08-banco-vetorial.md
       - ADR 0003: adr/0003-estrela-semanal-sobre-dbt.md
       - ADR 0004: adr/0004-cosseno-nao-e-o-limiar.md
+  - Entrega 4:
+      - Visão da entrega: e4/index.md
+      - Controle de acesso: e4/01-controle-de-acesso.md
   - Diário:
       - Semana de 05/10: diario/2026-10-05.md
       - 04/11 — camada analítica: diario/2026-11-04.md

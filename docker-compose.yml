@@ -32,6 +32,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-leitos}:${POSTGRES_PASSWORD:-leitos}@postgres:5432/${POSTGRES_DB:-leitos}
       DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD:-debezium}
+      # Logins do controle de acesso (migração 0009).
+      PAINEL_PASSWORD: ${PAINEL_PASSWORD:-painel}
+      GESTOR_PASSWORD: ${GESTOR_PASSWORD:-gestor}
+      ANALISTA_PASSWORD: ${ANALISTA_PASSWORD:-analista}
     depends_on:
       postgres:
         condition: service_healthy
@@ -243,7 +247,8 @@ services:
         "--server.headless=true", "--browser.gatherUsageStats=false",
       ]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-leitos}:${POSTGRES_PASSWORD:-leitos}@postgres:5432/${POSTGRES_DB:-leitos}
+      # Privilégio mínimo: o painel lê só os agregados de consumo (migração 0009).
+      DATABASE_URL: postgresql://painel_leitor:${PAINEL_PASSWORD:-painel}@postgres:5432/${POSTGRES_DB:-leitos}
       PYTHONUNBUFFERED: "1"
     ports:
       - "${PAINEL_PORT:-8501}:8501"
