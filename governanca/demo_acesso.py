@@ -1,4 +1,4 @@
-"""Demonstra o controle de acesso da migração 0009 com logins reais.
+"""Demonstra o controle de acesso das migrações 0009, 0011 e 0012 com logins reais.
 
 Cada verificação conecta com o papel, executa uma consulta e compara com o
 esperado: a leitura que deve passar passa, e a que deve ser negada recebe
@@ -87,7 +87,8 @@ def main() -> int:
                 f"SELECT cod_regiao_saude::text, count(*) FROM consumo.{tabela} GROUP BY 1",
             )
         )
-        for tabela in ("ocupacao_semana_regiao", "ocupacao_semana_estabelecimento")
+        for tabela in ("ocupacao_semana_regiao", "ocupacao_semana_estabelecimento",
+                       "metrica_estabelecimento_ano")
     }
     if not referencia["ocupacao_semana_regiao"]:
         print("consumo.ocupacao_semana_regiao está vazio: suba o perfil e3 antes.", file=sys.stderr)
@@ -107,6 +108,10 @@ def main() -> int:
         "SELECT count(DISTINCT cod_regiao_saude), count(*) FROM consumo.ocupacao_semana_regiao",
         todas_as_regioes,
     )
+    deve_ler("painel_leitor", "SELECT em consumo.metrica_regiao_ano (camada semântica)",
+             "SELECT count(*) FROM consumo.metrica_regiao_ano")
+    deve_ler("painel_leitor", "SELECT em consumo.metrica_definicao (catálogo)",
+             "SELECT count(*) FROM consumo.metrica_definicao")
     deve_ler("painel_leitor", "SELECT em consumo.controle_freshness",
              "SELECT tabela, dentro_do_sla FROM consumo.controle_freshness")
     deve_negar("painel_leitor", "SELECT em public.internacao (origem)",
@@ -119,7 +124,8 @@ def main() -> int:
                "DELETE FROM consumo.ocupacao_semana_regiao")
 
     # ── gestor_central: recorte de linha (RLS) na região 53006 ──────────
-    for tabela in ("ocupacao_semana_regiao", "ocupacao_semana_estabelecimento"):
+    for tabela in ("ocupacao_semana_regiao", "ocupacao_semana_estabelecimento",
+                   "metrica_estabelecimento_ano"):
         esperado_linhas = referencia[tabela].get(REGIAO_DO_GESTOR, 0)
 
         def so_a_regiao(linhas, esperado_linhas=esperado_linhas, tabela=tabela):
@@ -169,6 +175,10 @@ def main() -> int:
                "SELECT dt_saida FROM consumo.fato_internacao LIMIT 1")
     deve_negar("analista", "SELECT em consumo.ocupacao_semana_regiao",
                "SELECT count(*) FROM consumo.ocupacao_semana_regiao")
+    deve_negar("analista", "SELECT em consumo.metrica_estabelecimento_ano",
+               "SELECT count(*) FROM consumo.metrica_estabelecimento_ano")
+    deve_ler("analista", "SELECT em consumo.metrica_definicao (catálogo)",
+             "SELECT count(*) FROM consumo.metrica_definicao")
     deve_negar("painel_leitor", "SELECT em consumo.fato_internacao_analista",
                "SELECT count(*) FROM consumo.fato_internacao_analista")
 

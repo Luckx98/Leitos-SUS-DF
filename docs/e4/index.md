@@ -6,7 +6,7 @@ A E4 fecha a plataforma: quem lê o quê, o que é dado pessoal, de onde vem cad
 
 | Requisito da E4 | Onde está | Evidência no repositório | Situação |
 | --- | --- | --- | --- |
-| Consumo duplo: painel e camada semântica | — | `painel/app.py` | painel pronto; camada semântica pendente |
+| Consumo duplo: painel e camada semântica | [Camada semântica](03-camada-semantica.md) | `transformacao/macros/metricas.sql`, `transformacao/models/marts/metricas/`, `consumo.metrica_definicao`, `painel/metricas.py`, `alembic/versions/0012_camada_semantica.py`, `medicoes/e4/camada_semantica_*.txt` | pronto |
 | ETL reverso | — | — | pendente |
 | Catálogo e linhagem | — | `docs/dicionario-de-dados.md` | pendente |
 | Análise de LGPD | [LGPD](02-lgpd.md) | `alembic/versions/0010_lgpd.py`, `governanca/descarte.py`, `transformacao/macros/supressao.sql`, `medicoes/e4/reidentificacao_*.txt` | pronto |

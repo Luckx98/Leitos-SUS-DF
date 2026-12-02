@@ -399,7 +399,8 @@ Contém a lógica de negócio dimensional, o cálculo de vigência SCD Tipo 2 e 
 
 Os modelos de `transformacao/models/marts/` são materializados no DuckDB e copiados por `transformacao/publicar.py` para o schema `consumo` do PostgreSQL. O painel Streamlit (`painel/app.py`) lê exclusivamente deste schema.
 
-- **Publicação:** as dimensões e `sla` são sempre recriadas por inteiro. Os fatos (`fato_internacao`, `ocupacao_semana_regiao`, `causa_semana_regiao`) também, exceto no backfill de anos específicos, quando só as linhas desses anos são apagadas e regravadas (por `ano` ou pelo ano de `dt_saida`).
+- **Publicação:** as dimensões, `sla` e `metrica_definicao` são sempre recriadas por inteiro. Os fatos (`fato_internacao`, `fato_internacao_analista`, os marts semanais de ocupação e causa e as tabelas `metrica_*_ano`) também, exceto no backfill de anos específicos, quando só as linhas desses anos são apagadas e regravadas (por `ano` ou pelo ano de `dt_saida`). O backfill recusa mesclar numa tabela cujo esquema mudou: publique o consumo inteiro antes.
+- **Métricas:** toda fórmula vem de `transformacao/macros/metricas.sql` (seção 6.9).
 - **Coluna "Nulo?":** as tabelas são criadas por `CREATE TABLE AS` a partir do DuckDB e não têm `NOT NULL` declarado no PostgreSQL (só `controle_freshness` tem). Nesta seção, "Não" indica que o modelo não produz nulos, o que os testes dbt listados verificam quando existem.
 - **Coluna "Testes dbt":** testes genéricos de `_marts.yml` e testes singulares de `transformacao/tests/`.
 
@@ -502,8 +503,9 @@ Tabela fato agregada principal que responde à pergunta de gestão da plataforma
 | `ano_iso` | `BIGINT` | Não | — | Ano ISO da semana. |
 | `leitos_sus` | `BIGINT` | Não | `not_null`, `teste_ocupacao_distribuicao (>= 0)` | Soma de `qt_sus` dos estabelecimentos da região na competência de `mes`. Sempre `> 0`, porque `int_semana` descarta meses sem leito SUS. |
 | `paciente_dias` | `BIGINT` | Não | `not_null`, `teste_volume_paciente_dia`, `teste_ocupacao_distribuicao (>= 0)` | Total de paciente-dias ocupados na região durante os 7 dias daquela semana. |
-| `ocupacao` | `DOUBLE PRECISION` | Não | `teste_ocupacao_distribuicao (0 <= ocupacao < 5.0)` | Taxa de ocupação semanal estimada: $\text{ocupacao} = \frac{\text{paciente\_dias}}{\text{leitos\_sus} \times 7,0}$. |
-| `acima_de_85` | `BOOLEAN` | Não | `not_null` | Indicador de sobrecarga hospitalar: `TRUE` quando `ocupacao > 0.85` (85%). |
+| `leitos_ocupados_estimados` | `DOUBLE PRECISION` | Não | — | `paciente_dias ÷ 7`: leitos que a demanda da semana ocuparia em média, na mesma escala de `leitos_sus` (macro `leitos_ocupados_estimados()`). |
+| `ocupacao` | `DOUBLE PRECISION` | Não | `teste_ocupacao_distribuicao (0 <= ocupacao < 5.0)`, `teste_ocupacao_estabelecimento_consistencia` | Taxa de ocupação semanal estimada (macro `ocupacao()`): $\text{ocupacao} = \frac{\text{paciente\_dias}}{\text{leitos\_sus} \times 7}$. |
+| `acima_de_85` | `BOOLEAN` | Não | `not_null`, `teste_ocupacao_estabelecimento_consistencia` | Indicador de sobrecarga hospitalar: `TRUE` quando `ocupacao` passa do limiar (macro `acima_do_limiar()`, variável `limiar_ocupacao`, padrão 0,85). |
 | `provisoria` | `BOOLEAN` | Não | — | `TRUE` quando o mês da semana ainda está na janela de dado atrasado (< 3 competências subsequentes). |
 | `construida_em` | `TIMESTAMPTZ` | Não | `not_null`, `teste_freshness_sla` | Carimbo de tempo de materialização do mart no dbt. |
 
@@ -511,8 +513,30 @@ Tabela fato agregada principal que responde à pergunta de gestão da plataforma
   - `teste_buraco_de_serie`: toda segunda-feira de um mês com leito SUS na região aparece na tabela.
   - `teste_serie_completa`: na carga completa (`serie_completa = true`), o DF cobre 2021 a 2025.
   - `teste_regiao_que_some`: nenhuma região do DF com leito no primeiro ano da série some no último.
+  - `teste_metrica_regiao_bate_com_hospitais`: em cada semana, `leitos_sus` da região é a soma dos hospitais dela, e `paciente_dias` da região não fica abaixo da soma dos hospitais.
 - **Índice de Otimização (`sql/e3/indice.sql`):**
   - `idx_ocupacao_regiao_ano ON consumo.ocupacao_semana_regiao (cod_regiao_saude, ano, semana) INCLUDE (ocupacao, acima_de_85)`
+
+### 6.6b. `consumo.ocupacao_semana_estabelecimento`
+
+Mesma definição de `ocupacao_semana_regiao`, no grão do hospital: **1 linha por `(cnes, cod_regiao_saude, semana)`** para cada estabelecimento com leito SUS no mês da segunda-feira.
+
+| Coluna | Tipo Postgres | Nulo? | Testes dbt | Descrição |
+| --- | --- | --- | --- | --- |
+| `cnes` | `TEXT` | Não | `not_null`, `teste_unicidade_ocupacao_estabelecimento` | Código CNES do hospital. |
+| `estabelecimento` | `TEXT` | Não | `not_null` | Nome fantasia da tabela curada do DF; sem ele, `'CNES <código>'`. |
+| `cod_regiao_saude` | `TEXT` | Não | `not_null`, `relationships -> dim_regiao_saude` | Região do hospital na versão de cadastro vigente. |
+| `cod_uf` | `TEXT` | Não | — | UF da região. |
+| `tipo_unidade` | `TEXT` | Sim | — | Tipo de unidade no CNES. |
+| `semana` | `DATE` | Não | `not_null` | Segunda-feira da semana ISO. |
+| `ano` | `BIGINT` | Não | — | Ano da segunda-feira; usado pelo backfill anual. |
+| `leitos_sus` | `BIGINT` | Não | `not_null` | Leitos SUS do hospital na competência do mês da segunda-feira (sempre `> 0`). |
+| `paciente_dias` | `BIGINT` | Não | `not_null` | Paciente-dias do hospital na semana. |
+| `leitos_ocupados_estimados` | `DOUBLE PRECISION` | Não | — | `paciente_dias ÷ 7`. |
+| `ocupacao` | `DOUBLE PRECISION` | Não | `teste_ocupacao_estabelecimento_consistencia` | Mesma macro `ocupacao()` da região. |
+| `acima_de_85` | `BOOLEAN` | Não | `not_null` | Mesma macro `acima_do_limiar()` da região. |
+| `provisoria` | `BOOLEAN` | Não | — | Mesma regra da região (macro `semana_provisoria()`). |
+| `construida_em` | `TIMESTAMPTZ` | Não | — | Carimbo de tempo de materialização. |
 
 ### 6.7. `consumo.causa_semana_regiao`
 
@@ -572,9 +596,58 @@ Tabelas de governança de atualização e monitoramento do Acordo de Nível de S
 | `dentro_do_sla` | `BOOLEAN` | Não | — | `TRUE` se `atraso_horas <= 24` e `construida_em >= ingerido_em`. Verificado pelo asset `freshness` no Dagster. |
 | `medido_em` | `TIMESTAMPTZ` | Não | — | Instante UTC em que a verificação foi gravada. |
 
+### 6.9. Camada semântica: `consumo.metrica_*`
+
+A definição de cada métrica está em `transformacao/macros/metricas.sql`; estas tabelas são o que o painel e os outros consumidores leem, sem refazer a conta. Decisão em `docs/e4/03-camada-semantica.md`. Acesso: mesmo recorte de linha (RLS) dos marts semanais (migração `0012`); `metrica_definicao` é legível por painel, gestor e analista.
+
+#### `consumo.metrica_definicao` (catálogo)
+
+Uma linha por métrica (13), gerada de `catalogo_metricas()`.
+
+| Coluna | Tipo Postgres | Descrição |
+| --- | --- | --- |
+| `nome` | `TEXT` | Nome da métrica (`unique`), igual ao da coluna onde ela aparece. |
+| `descricao` | `TEXT` | Definição em português. |
+| `unidade` | `TEXT` | `paciente-dia`, `leito`, `leito-dia`, `fração`, `semana` ou `booleano`. |
+| `formula_sql` | `TEXT` | O SQL que a macro gera, como entra nos modelos. |
+| `grao` | `TEXT` | Grão em que a métrica é publicada. |
+| `combinacao` | `TEXT` | Como juntar anos ou lugares: soma, máximo, ou refazer a razão a partir das somas. Nunca a média de percentuais. |
+| `tabelas` | `TEXT` | Tabelas do consumo que trazem a métrica. |
+
+#### `consumo.metrica_regiao_ano` e `consumo.metrica_estabelecimento_ano`
+
+Uma linha por região e ano, ou por `(cnes, cod_regiao_saude, ano)`, calculada das semanas de `ocupacao_semana_regiao` e `ocupacao_semana_estabelecimento`. A tabela de hospital tem também `estabelecimento` e `tipo_unidade`.
+
+| Coluna | Tipo Postgres | Testes dbt | Descrição |
+| --- | --- | --- | --- |
+| `cod_regiao_saude`, `cod_uf`, `ano` | `TEXT`, `TEXT`, `BIGINT` | `not_null`, `relationships -> dim_regiao_saude` | Chave (com `cnes` no hospital). |
+| `semanas` | `BIGINT` | `teste_metrica_anual_bate_com_semanal` | Semanas com leito SUS no ano. |
+| `semanas_acima_de_85` | `BIGINT` | `not_null`, `teste_metrica_anual_bate_com_semanal` | Semanas em que `acima_de_85`. |
+| `paciente_dias` | `BIGINT` | `teste_metrica_anual_bate_com_semanal` | Soma do ano. |
+| `leito_dias` | `BIGINT` | `not_null`, `teste_metrica_anual_bate_com_semanal` | Soma de `leitos_sus × 7`. |
+| `ocupacao_periodo` | `DOUBLE PRECISION` | `not_null`, `teste_metrica_anual_bate_com_semanal` | `paciente_dias ÷ leito_dias` do ano (razão das somas). |
+| `pico_ocupacao` | `DOUBLE PRECISION` | `teste_metrica_anual_bate_com_semanal` | Maior `ocupacao` semanal do ano. |
+| `tem_semana_provisoria` | `BOOLEAN` | — | Alguma semana do ano ainda é provisória. |
+| `limiar_ocupacao` | `NUMERIC` | — | Limiar usado no build (0,85). |
+| `construida_em` | `TIMESTAMPTZ` | — | Carimbo de tempo de materialização. |
+
+#### `consumo.metrica_causa_excesso_regiao_ano` e `consumo.metrica_causa_excesso_estabelecimento_ano`
+
+Uma linha por região (ou hospital), ano e capítulo da CID-10, só com as semanas acima do limiar. Partem de `causa_semana_*`, que já suprimiu células com menos de 5 internações (grupo `SUP`).
+
+| Coluna | Tipo Postgres | Descrição |
+| --- | --- | --- |
+| `cod_regiao_saude`, `cod_uf`, `ano`, `capitulo_cid`, `capitulo_nome` | — | Chave (com `cnes` no hospital). |
+| `semanas_acima_de_85` | `BIGINT` | Semanas acima do limiar em que o capítulo aparece. |
+| `paciente_dias_excesso` | `BIGINT` | Paciente-dias do capítulo nessas semanas. |
+| `parcela_excesso` | `DOUBLE PRECISION` | Fração dos paciente-dias em excesso do ano que coube ao capítulo. Não indica causalidade. |
+| `limiar_ocupacao`, `construida_em` | — | Como nas tabelas anuais. |
+
 ---
 
-## 7. Camada Semântica / Banco Vetorial (`PostgreSQL 16 + pgvector`)
+## 7. Banco Vetorial: experimento `semantico` (`PostgreSQL 16 + pgvector`)
+
+Não confundir com a camada semântica de métricas (seção 6.9): esta seção trata do experimento de embeddings da E3.
 
 A tabela é criada pela migração `0008_pgvector.py` e populada por `semantico/experimento.py`, que também apaga e recria o índice HNSW a cada execução. O objetivo é avaliar a busca por similaridade de cosseno contra o filtro determinístico `acima_de_85` (ver [ADR 0004](adr/0004-cosseno-nao-e-o-limiar.md)).
 
@@ -666,6 +739,8 @@ A tabela é criada pela migração `0008_pgvector.py` e populada por `semantico/
 
 ### 8.4. Resumo das Fórmulas e Regras Analíticas
 
+As fórmulas 2 a 4 e 6 a 8 estão implementadas só em `transformacao/macros/metricas.sql`; o catálogo publicado é `consumo.metrica_definicao`.
+
 1. **Expansão de Paciente-Dia (`int_paciente_dia`):**
    - Cada AIH com $\text{dias\_permanencia} > 0$ gera $\text{dias\_permanencia}$ registros diários no intervalo fechado:
      $$[\text{dt\_saida} - \text{dias\_permanencia},\; \text{dt\_saida} - 1]$$
@@ -676,7 +751,13 @@ A tabela é criada pela migração `0008_pgvector.py` e populada por `semantico/
 3. **Taxa de Ocupação Semanal Estimada (`ocupacao_semana_regiao.ocupacao`):**
    $$\text{ocupacao} = \frac{\text{paciente\_dias}}{\text{leitos\_sus} \times 7,0}$$
 4. **Indicador de Excesso de Ocupação (`ocupacao_semana_regiao.acima_de_85`):**
-   $$\text{acima\_de\_85} = (\text{leitos\_sus} > 0) \land (\text{ocupacao} > 0,85)$$
+   $$\text{acima\_de\_85} = (\text{leitos\_sus} > 0) \land (\text{ocupacao} > \text{limiar\_ocupacao})$$
+   O limiar é a variável `limiar_ocupacao` do dbt, padrão 0,85.
 5. **Parcela de Causa por Capítulo da CID-10 (`causa_semana_regiao.parcela`):**
    $$\text{parcela}_{r, s, c} = \frac{\text{paciente\_dias}_{r, s, c}}{\sum_{k} \text{paciente\_dias}_{r, s, k}}$$
    onde $r$ é a região de saúde, $s$ é a semana ISO e $c$ é o capítulo da CID-10.
+6. **Ocupação de um período (`metrica_*_ano.ocupacao_periodo`):**
+   $$\text{ocupacao\_periodo} = \frac{\sum \text{paciente\_dias}}{\sum \text{leitos\_sus} \times 7}$$
+   Razão das somas; a média das ocupações semanais daria a uma semana de hospital pequeno o mesmo peso de uma de hospital grande.
+7. **Leitos ocupados estimados (`leitos_ocupados_estimados`):** $\text{paciente\_dias} / 7$.
+8. **Parcela do capítulo no excesso (`metrica_causa_excesso_*_ano.parcela_excesso`):** paciente-dias do capítulo nas semanas acima do limiar ÷ total de paciente-dias dessas semanas, no mesmo lugar e ano.

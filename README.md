@@ -148,6 +148,17 @@ Na amostra (DF, 01/2025) não precisa de rede. `MODO=completo` é o que produz a
 | `scripts/opcao_nula.sh`    | a mesma pergunta calculada direto na origem, sem dbt                 |
 | `scripts/demo_vetor.sh`    | compara o cosseno da frase do mart com o limiar de 85%               |
 
+### Camada semântica: uma definição por métrica (E4)
+
+A fórmula de cada métrica está só em `transformacao/macros/metricas.sql`: ocupação, limiar de 85%, leitos da semana, semana provisória, semanas acima do limiar, pico, ocupação do período e parcela da causa. Os modelos semanais e as tabelas por ano (`consumo.metrica_*_ano`) chamam essas macros, e `consumo.metrica_definicao` publica o catálogo com a fórmula gerada. O painel lê essas colunas e não refaz a conta. Para testar outro limiar sem mudar código:
+
+```bash
+docker compose run --rm --no-deps transformar sh -c \
+  'dbt build --project-dir transformacao --profiles-dir transformacao --vars "{\"limiar_ocupacao\": 0.5}" && python -c "from transformacao.publicar import publicar; publicar()"'
+```
+
+Decisão e medição: [docs/e4/03-camada-semantica.md](docs/e4/03-camada-semantica.md).
+
 ### Controle de acesso (E4)
 
 A migração `0009` cria logins com privilégio mínimo. O painel conecta como `painel_leitor`, que lê só os agregados de `consumo`. O `gestor_central` vê só a Região de Saúde Central (recorte de linha, RLS). O `analista` não lê o fato por AIH: lê `fato_internacao_analista`, com semana, faixa de permanência e capítulo, e k-anonimato (k = 5) testado no dbt. Detalhes em [docs/e4/01-controle-de-acesso.md](docs/e4/01-controle-de-acesso.md).
@@ -155,7 +166,7 @@ A migração `0009` cria logins com privilégio mínimo. O painel conecta como `
 | Login | Senha padrão (`.env`) | Acesso |
 | --- | --- | --- |
 | `leitos` | `POSTGRES_PASSWORD` | dono do banco: migrações, carga, lote, dbt e publicação |
-| `painel_leitor` | `PAINEL_PASSWORD` (`painel`) | agregados de `consumo`, só leitura |
+| `painel_leitor` | `PAINEL_PASSWORD` (`painel`) | agregados e métricas de `consumo`, só leitura |
 | `gestor_central` | `GESTOR_PASSWORD` (`gestor`) | agregados de `consumo`, só a região 53006 |
 | `analista` | `ANALISTA_PASSWORD` (`analista`) | dimensões e `fato_internacao_analista` (generalizado, k ≥ 5) |
 
@@ -233,9 +244,9 @@ sql/caracterizacao/ medição de volume, escrita, leitura e defasagem
 sql/historico/      consultas que dependem do histórico da origem
 sql/adr/            medição das alternativas do ADR 0001
 lakehouse/          lakehouse Iceberg: lote incremental, consumidor de CDC, janela, compactação
-transformacao/      projeto dbt: staging, intermediate, marts e publicação no schema consumo
+transformacao/      projeto dbt: staging, intermediate, marts, métricas (macros/metricas.sql) e publicação no schema consumo
 orquestracao/       Dagster: agenda diária, retry e backfill por ano
-painel/             Streamlit da pergunta de ocupação
+painel/             Streamlit da pergunta de ocupação (lê as métricas publicadas)
 semantico/          experimento: frase do mart, embedding local e cosseno no pgvector
 governanca/         controle de acesso, retenção, descarte e medição de reidentificação (E4)
 infra/              configuração do Debezium e do SeaweedFS

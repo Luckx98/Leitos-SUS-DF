@@ -6,10 +6,10 @@ Até a E3, todo serviço conectava como `leitos`, o dono do banco: o painel podi
 
 | Papel | Login | Lê | Não lê | Recorte |
 | --- | --- | --- | --- | --- |
-| `painel_leitor` | sim | os quatro agregados semanais (região e estabelecimento), `dim_regiao_saude`, `controle_freshness` | a origem (`public`), `fato_internacao`, `semantico`, qualquer escrita | — |
+| `painel_leitor` | sim | os quatro agregados semanais (região e estabelecimento), as quatro tabelas de métrica por ano e o catálogo `metrica_definicao` (migração `0012`), `dim_regiao_saude`, `controle_freshness` | a origem (`public`), `fato_internacao`, `semantico`, qualquer escrita | — |
 | `gestor_regional` | não (grupo) | os mesmos agregados, `dim_regiao_saude`, `controle_freshness` | a origem, o fato por AIH, o mapeamento dos outros gestores | **linha**: só as regiões em `acesso.gestor_regiao` |
 | `gestor_central` | sim | herda de `gestor_regional`, ligado à Região de Saúde Central (53006) | as outras seis regiões do DF e as de Goiás | linha |
-| `analista` | sim | dimensões e `fato_internacao_analista` (semana, faixa de permanência, capítulo, k-anonimato com k = 5) | `fato_internacao` em qualquer coluna, os agregados, a origem | **generalização** |
+| `analista` | sim | dimensões, `fato_internacao_analista` (semana, faixa de permanência, capítulo, k-anonimato com k = 5) e o catálogo `metrica_definicao` | `fato_internacao` em qualquer coluna, os agregados, a origem | **generalização** |
 | `debezium` | sim | as tabelas publicadas para o CDC (migração `0007`) | — | — |
 | `leitos` | sim | tudo (dono: migrações, loader, lote, dbt, publicação) | — | — |
 
@@ -25,7 +25,7 @@ CREATE POLICY gestor_ve_sua_regiao ON consumo.ocupacao_semana_regiao
     USING (cod_regiao_saude::text IN (SELECT acesso.regioes_do_usuario()));
 ```
 
-- A política vale nas quatro tabelas com `cod_regiao_saude`: ocupação e causa, por região e por estabelecimento.
+- A política vale nas oito tabelas com `cod_regiao_saude`: ocupação e causa, por região e por estabelecimento, e as quatro tabelas de métrica por ano da [camada semântica](03-camada-semantica.md) (migração `0012`).
 - `acesso.regioes_do_usuario()` é `SECURITY DEFINER` e filtra por `session_user`. O gestor não recebe `SELECT` em `acesso.gestor_regiao` e não descobre quem gere as outras regiões.
 - Um novo gestor é um `CREATE ROLE ... LOGIN IN ROLE gestor_regional` e uma linha em `acesso.gestor_regiao`. A política não muda.
 - O painel tem a política `painel_ve_todas` (`USING (true)`). Com RLS ligada, papel sem política não vê nenhuma linha: a falha é para menos, não para mais.

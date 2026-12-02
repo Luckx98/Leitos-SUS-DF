@@ -25,6 +25,7 @@ DIMENSOES = (
     "dim_regiao_saude",
     "dim_cid",
     "sla",
+    "metrica_definicao",
 )
 FATOS = {
     "ocupacao_semana_regiao": "ano",
@@ -33,6 +34,10 @@ FATOS = {
     "causa_semana_estabelecimento": "ano",
     "fato_internacao": "extract(year from dt_saida)",
     "fato_internacao_analista": "ano",
+    "metrica_regiao_ano": "ano",
+    "metrica_estabelecimento_ano": "ano",
+    "metrica_causa_excesso_regiao_ano": "ano",
+    "metrica_causa_excesso_estabelecimento_ano": "ano",
 }
 
 
@@ -93,11 +98,24 @@ def _mesclar(con: duckdb.DuckDBPyConnection, url: str, nome: str, coluna: str, a
     if not existe:
         _substituir(con, nome)
         return
+    no_consumo = _colunas(con, "pg.consumo", nome)
+    no_mart = _colunas(con, "marts", nome)
+    if no_consumo != no_mart:
+        # INSERT ... SELECT * casa colunas por posição: com o esquema mudado, a
+        # mescla gravaria valor na coluna errada ou falharia no meio.
+        raise RuntimeError(
+            f"consumo.{nome} tem colunas diferentes do mart ({no_consumo} × {no_mart}); "
+            "rode a publicação completa (sem anos) antes do backfill"
+        )
     with psycopg.connect(url, autocommit=True) as pg:
         pg.execute(f"DELETE FROM consumo.{nome} WHERE {coluna} = ANY(%s)", (anos,))
     con.execute(f"INSERT INTO pg.consumo.{nome} SELECT * FROM marts.{nome}")
     linhas = con.execute(f"SELECT count(*) FROM pg.consumo.{nome}").fetchone()[0]
     log.info("consumo.%-28s %10d linhas depois do ano %s", nome, linhas, anos)
+
+
+def _colunas(con: duckdb.DuckDBPyConnection, schema: str, nome: str) -> list[str]:
+    return [linha[0] for linha in con.execute(f"DESCRIBE {schema}.{nome}").fetchall()]
 
 
 def _gravar_freshness(con: duckdb.DuckDBPyConnection, url: str) -> None:
