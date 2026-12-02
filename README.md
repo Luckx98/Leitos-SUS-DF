@@ -144,7 +144,7 @@ Na amostra (DF, 01/2025) não precisa de rede. `MODO=completo` é o que produz a
 | Script                     | O que mostra                                                         |
 | -------------------------- | -------------------------------------------------------------------- |
 | `scripts/demo_retry.sh`    | a publicação falha de propósito e a tentativa seguinte conclui       |
-| `scripts/demo_backfill.sh` | esvazia o consumo e preenche cada ano presente, sem apagar os outros |
+| `scripts/demo_backfill.sh` | esvazia o consumo e reconstrói ano a ano, do primeiro dia de internação à última saída |
 | `scripts/opcao_nula.sh`    | a mesma pergunta calculada direto na origem, sem dbt                 |
 | `scripts/demo_vetor.sh`    | compara o cosseno da frase do mart com o limiar de 85%               |
 

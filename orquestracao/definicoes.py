@@ -16,7 +16,8 @@ from dagster import (
     MaterializeResult,
 )
 
-PARTICOES_ANO = StaticPartitionsDefinition([str(ano) for ano in range(2021, 2027)])
+# Desde 2020: as competências de 2021 trazem AIHs com saída (e paciente-dia) em 2020.
+PARTICOES_ANO = StaticPartitionsDefinition([str(ano) for ano in range(2020, 2027)])
 
 
 @asset(group_name="e3", description="O lakehouse de lote tem snapshot de internação.")

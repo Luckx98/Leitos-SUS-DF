@@ -1,13 +1,23 @@
-Backfill por ano perde AIHs de outro ano — 2026-12-02
+Reconstruir o consumo pelo backfill perde AIHs de ano sem semana com leito — 2026-12-02
 Amostra (DF, competência 01/2025), perfil e3 subido do zero (projeto Compose isolado).
 Comando: docker compose --profile e3 exec -T orquestrador python -m orquestracao.demo_backfill
-(esvazia o consumo e publica, ano a ano, os anos que têm competência carregada: só 2025).
+(esvazia o consumo e publica, ano a ano, os anos com semana de leito em int_semana: só 2025).
 
                       fato_internacao | saída em 2024 | causa_semana_regiao | causa de 2024 | ocupacao_semana_regiao
 construção completa:  20995 | 6025 | 1185 | 797 | 28
 depois do backfill:   14970 | 0 | 388 | 0 | 28
 
 As AIHs da competência 01/2025 com saída em 2024, e as semanas de causa de 2024, saem do
-consumo: o backfill só publica anos de competência, e o fato e as causas são filtrados pelo
-ano da saída e da semana. A ocupação não muda na amostra (as 28 semanas com leito são de 2025).
+consumo: a reconstrução só publica anos com semana de leito, e o fato e as causas são
+filtrados pelo ano da saída e da semana. O backfill de um ano só, sobre o consumo já
+publicado, apaga e regrava só aquele ano e não perde os outros. A ocupação não muda na amostra (as 28 semanas com leito são de 2025).
 Registrado no ADR 0003 (gatilho de revisão disparado).
+
+Depois da correção (mesmo dia, ambiente novo subido do zero)
+orquestracao/demo_backfill.py passou a reconstruir do primeiro dia de internação à última
+saída (anos_com_dado: 2024 e 2025 na amostra); PARTICOES_ANO começa em 2020.
+
+                      fato | saída 2024 | causa_regiao | causa 2024 | ocupacao | analista | causa_hospital | metrica_regiao_ano
+construção completa:  20995 | 6025 | 1185 | 797 | 28 | 20886 | 1912 | 7
+depois do backfill:   20995 | 6025 | 1185 | 797 | 28 | 20886 | 1912 | 7
+Iguais.

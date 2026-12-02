@@ -6,119 +6,91 @@
 
 ## Contexto
 
-A E2 exige um lakehouse alimentado a partir da origem OLTP da E1 (insert-only, `wal_level=logical`; ver [ADR 0001](0001-origem-insert-only-versionada-por-competencia.md)), com formato aberto, um fluxo de mudanças a partir do OLTP, semântica de entrega declarada e demonstrada, e reprocessamento do dado atrasado.
+A E2 pede um lakehouse alimentado pela origem da E1 (insert-only, `wal_level=logical`; [ADR 0001](0001-origem-insert-only-versionada-por-competencia.md)). O lakehouse precisa de formato aberto, de um fluxo de mudanças a partir do OLTP, de semântica de entrega demonstrada e de reprocessamento do dado atrasado.
 
-**Carga de trabalho** (medida na carga completa, DF e GO, 01/2021 a 08/2026; `medicoes/e2/ingestao_2026-10-19.txt` e `medicoes/e2/iceberg_delta_2026-10-19.txt`):
+**Carga de trabalho** (DF e GO, 01/2021 a 08/2026; `medicoes/e2/`):
 
 | Aspecto | Medida |
 | --- | --- |
-| Volume na origem | 3,73 milhões de internações, 243 mil linhas de leito, 26 mil estabelecimentos |
-| Crescimento | cerca de 200 MB/ano na origem ([ADR 0001](0001-origem-insert-only-versionada-por-competencia.md)) |
-| Escrita (incremento mensal) | uma competência nova (08/2026, DF+GO): 60.723 internações em 34 s de carga |
-| Leitura | analítica: agregações por ano/região/CID sobre o lakehouse (DuckDB); a pergunta de gestão já mostrou, na E1, que a origem OLTP não escala para isso (7,5 s para um ano) |
-| Latência tolerada | horas, a partir do instante em que o dado entra na origem (não da competência do DATASUS, já coberta pela janela de maturidade da E1) |
+| Volume na origem | 3,73 milhões de internações, 243 mil leitos, 26 mil estabelecimentos; cerca de 200 MB por ano |
+| Escrita | uma competência nova: 60.723 internações em 34 s de carga |
+| Leitura | analítica, pelo DuckDB; na origem, a pergunta de gestão já levava 7,5 s para um ano |
+| Latência tolerada | horas, desde a entrada na origem |
 
-**Restrições não funcionais:**
+**Restrições:** `docker compose --profile e2 up` numa máquina de 8 CPUs e 5,7 a 7,3 GB; software livre e sem cluster JVM (Spark, Kafka Connect); a equipe domina SQL e Python; o formato precisa ser lido pelo DuckDB.
 
-- Tudo sobe com `docker compose --profile e2 up`, na mesma máquina de estudante da E1 (8 CPUs, 5,7 a 7,3 GB de RAM observados em duas máquinas diferentes).
-- Somente software livre; sem depender de um cluster Java/Scala (Spark, Kafka Connect completo) que não cabe nessa máquina.
-- A equipe domina SQL e Python.
-- O formato de tabela precisa ser lido pelo DuckDB sem reimplementar o motor de consulta.
-- O PostgreSQL já está pronto para CDC lógico desde a E1.
+## Alternativas consideradas
 
-## Alternativas consideradas — mecanismo de ingestão
+**Ingestão**
 
 | | Alternativa | Prós | Custos |
 | --- | --- | --- | --- |
-| 0 | **Opção nula: recarga completa agendada.** Um `INSERT ... SELECT` (ou reexportação completa) roda periodicamente, sem marca d'água, reconstruindo o lakehouse do zero | mais simples de implementar; sem estado para corromper | custo de cada execução cresce com o volume total, não com o incremento (medido: 103 s e 1,5 GiB de pico para reescrever tudo); latência = intervalo do agendamento |
-| 1 | **Lote incremental agendado.** Exporta por marca d'água de `id_carga`, grava no mesmo commit do snapshot do Iceberg, reprocessa a janela dos últimos 3 meses para o dado atrasado | custo proporcional só ao incremento (medido: 18 s para uma competência nova); idempotente; falha no meio não grava nada | latência = intervalo do agendamento, não da escrita na origem |
-| 2 | **CDC (Debezium → Redpanda → consumidor Python).** Lê o WAL lógico e publica em tópicos; o consumidor grava no Iceberg com offset no snapshot | latência de segundos (medido: 1,8 a 25,6 s de latência média por tabela); sem agendamento | três serviços extras (SeaweedFS, Redpanda, Debezium); snapshot inicial caro e disputando memória com os outros serviços (ver Medição); frágil sob pressão de memória |
+| 0 | **Opção nula: recarga completa agendada** | simples, sem estado | o custo cresce com o volume total (103 s e 1,5 GiB a cada vez) |
+| 1 | **Lote incremental** por marca d'água de `id_carga`, reprocessando a janela de 3 meses | custo do incremento (18 s); idempotente | latência do agendamento |
+| 2 | **CDC:** Debezium → Redpanda → consumidor Python | latência de segundos | três serviços a mais; snapshot inicial caro e disputando memória |
 
-Kafka Connect + Kafka "completo" (sem o Redpanda) foi descartado antes de medir: a soma de memória dos dois já não cabe na máquina de referência, e o Debezium Server fala a mesma API Kafka do Redpanda sem precisar do Connect.
+Kafka com Kafka Connect foi descartado antes de medir: a memória dos dois não cabe na máquina, e o Debezium Server fala a API Kafka do Redpanda sem o Connect.
 
-## Alternativas consideradas — formato de tabela
+**Formato**
 
 | | Alternativa | Prós | Custos |
 | --- | --- | --- | --- |
-| 0 | **Opção nula: Parquet solto**, sem camada de tabela | mais simples; menos dependências | sem transação entre arquivos, sem *time travel*, sem evolução de esquema ou de partição; o consumidor do lote/CDC teria que inventar sua própria marca d'água fora do armazenamento |
-| 1 | **Delta Lake** | formato colunar aberto; biblioteca Python sem JVM (`deltalake`/`delta-rs`) | particionamento é físico (pasta por valor); mudar a coluna de partição exige reescrever a tabela inteira |
-| 2 | **Iceberg** (`pyiceberg`) | particionamento oculto (mudar a partição é só metadado); catálogo SQL cabe no mesmo Postgres da origem; escrita sem JVM | ecossistema Python mais novo que o do Delta; `pyiceberg` 0.12 não escreve em fluxo numa tabela particionada (contornado com `delete`+`append` em bloco, ver `lakehouse/janela.py`) |
+| 0 | **Opção nula: Parquet solto** | menos dependências | sem transação, viagem no tempo nem evolução de partição |
+| 1 | **Delta Lake** (`delta-rs`, sem JVM) | ecossistema maduro | a partição é física: mudá-la reescreve a tabela |
+| 2 | **Iceberg** (`pyiceberg`) | partição oculta; catálogo SQL no mesmo Postgres | `pyiceberg` 0.12 não escreve em fluxo em tabela particionada (`delete` + `append` em bloco) |
 
 ## Medição
 
-**1. Custo dos três mecanismos de ingestão.** Reproduzir: `scripts/medir_ingestao.sh` sobre a carga completa. Resultado em `medicoes/e2/ingestao_2026-10-19.txt` (máquina: 8 CPUs, 5,7 GiB de RAM).
+**1. Ingestão,** carga completa, `scripts/medir_ingestao.sh` (`medicoes/e2/ingestao_2026-10-19.txt`):
 
 | Fase | Tempo | Pico de memória |
 | --- | ---: | ---: |
-| Lote inicial = custo da opção nula | 103 s | 1.501 MiB (container do lote) |
-| Snapshot do CDC (origem inteira) | 919 s (~15 min) | 1.024 MiB (container do cdc, no limite) |
-| Competência nova — carga | 34 s | — |
-| Competência nova — CDC alcança a origem | 4 s depois da carga | 553 MiB |
-| Competência nova — lote incremental | 18 s | 664 MiB |
+| Lote inicial = opção nula | 103 s | 1.501 MiB |
+| Snapshot do CDC (origem inteira) | 919 s | 1.024 MiB, no limite |
+| Competência nova: o CDC alcança a origem | 4 s depois da carga | 553 MiB |
+| Competência nova: lote incremental | 18 s | 664 MiB |
 
-O snapshot do CDC ficou parado em 3.638.949 de 3.669.874 internações entre 685 s e 886 s — o consumidor bate no limite de memória exatamente no fim do snapshot, quando o Iceberg já acumulou dezenas de commits pequenos. Em 19/10/2026, numa segunda máquina (7,3 GiB), o mesmo snapshot (3,73 milhões de internações) chegou a 1.022–1.024 MiB mesmo depois de reduzir o lote do consumidor (50.000 → 20.000 linhas) e trocar o filtro de deduplicação por um `In()` nas datas exatas em vez de um intervalo min-máx (`lakehouse/cdc.py`, commit `96073e7` para a correção equivalente em `reconciliar.py`) — as duas mudanças não resolveram o limite, então o `mem_limit` do serviço `cdc` subiu de `1g` para `1536m` como ajuste pragmático (ver Consequências).
+O consumidor do CDC encostou no limite no fim do snapshot, nas duas máquinas, mesmo com lote menor (50.000 → 20.000 linhas) e filtro de deduplicação mais estreito. O `mem_limit` subiu de `1g` para `1536m`.
 
-**2. Iceberg × Delta**, mesmos dados (internações com saída em 2024, 696.700 linhas), Parquet zstd em disco local para isolar o formato do armazenamento. Reproduzir: `docker compose run --rm --no-deps loader python -m lakehouse.medir_iceberg_delta`. Resultado em `medicoes/e2/iceberg_delta_2026-10-19.txt`.
+**2. Iceberg × Delta,** 696.700 internações de 2024, `python -m lakehouse.medir_iceberg_delta` (`medicoes/e2/iceberg_delta_2026-10-19.txt`):
 
-| | escrita | tamanho | leitura (DuckDB) | evolução de esquema | evolução de partição (mês→ano) |
-| --- | ---: | ---: | ---: | --- | --- |
-| Iceberg | 0,5 s | 13,1 MB | 7,8 ms | 0,04 s, 0 arquivos reescritos | **0,01 s, só metadado** |
-| Delta | 0,7 s | 16,6 MB | 11,6 ms | 0,01 s, 0 arquivos reescritos | **0,42 s, reescreve a tabela inteira** e muda a coluna física — quem filtrava por `dt_saida_mes` precisa mudar a consulta |
-
-A evolução de partição é o critério decisivo: esta própria entrega precisou mudar a partição de mês para ano (`medicoes/e2/formatos_2026-10-19.txt`), e com Iceberg isso custou metadado; com Delta custaria reescrever a tabela inteira a cada mudança — e a reescrita cresce com o tamanho da tabela, não com o que mudou.
-
-**3. Semântica de entrega**, demonstrada sobre a amostra (20.995 internações). Reproduzir: `scripts/demo_semantica.sh` com o perfil `e2` no ar. Resultado em `medicoes/e2/semantica_2026-10-19.txt`.
-
-| Passo | Eventos relidos | Gravadas | Duplicatas descartadas | Reconciliação |
+| | Escrita | Tamanho | Leitura | Partição de mês para ano |
 | --- | ---: | ---: | ---: | --- |
-| Releitura do offset 0, com deduplicação | 34.052 | 0 | 34.052 | `cdc.*` = origem, 0 duplicatas |
-| A mesma releitura sem deduplicação | 34.052 | 34.052 | 0 | `cdc.*` diverge: toda tabela com o dobro das linhas |
-| Viagem no tempo ao snapshot anterior | — | — | — | `cdc.*` = origem de novo |
+| Iceberg | 0,5 s | 13,1 MB | 7,8 ms | **0,01 s, só metadado** |
+| Delta | 0,7 s | 16,6 MB | 11,6 ms | **0,42 s, reescreve a tabela** |
 
-O Debezium entrega pelo menos uma vez (pode reenviar o que já publicou); o offset de cada tópico é gravado como propriedade do snapshot do Iceberg, no mesmo commit dos dados, e cada lote é deduplicado pela chave de negócio contra o que já está gravado. O resultado é **efetivamente exatamente uma vez** no Iceberg — demonstrado acima pela releitura completa sem gerar nenhuma linha nova, e pelo *rollback* que restaura o estado exato de antes de uma reexecução sem deduplicação.
+A evolução de partição decidiu. A própria E2 precisou mudar a partição de mês para ano, e no Delta a reescrita cresce com a tabela.
+
+**3. Semântica de entrega,** amostra, `scripts/demo_semantica.sh` (`medicoes/e2/semantica_2026-10-19.txt`). Relidos 34.052 eventos desde o offset 0: com deduplicação, 0 gravados e `cdc.*` igual à origem; sem deduplicação, todas as tabelas dobram; a viagem no tempo ao snapshot anterior restaura o estado. O Debezium entrega pelo menos uma vez. O offset vai no mesmo commit do snapshot, e cada lote é deduplicado pela chave: no Iceberg, o resultado é **efetivamente exatamente uma vez**.
 
 ## Decisão
 
-O lakehouse mantém **os dois caminhos de ingestão, com papéis distintos**, escrevendo no formato **Iceberg**:
-
-- o **lote** incremental é o caminho principal: mais barato, idempotente, e o único que reprocessa a janela de dado atrasado (`lakehouse/janela.py`) e compacta arquivos pequenos;
-- o **CDC** cobre o que o lote não cobre — latência de segundos — e não substitui o lote: o snapshot inicial dele é caro e disputa memória com os outros serviços, então ele não é o caminho usado para a carga inicial ou para reprocessamento em massa;
-- o namespace `cdc.*` existe em paralelo ao `lote.*` com o mesmo esquema de propósito: permitir medir e comparar os dois caminhos (esta medição), não como redundância de produção;
-- o `mem_limit` do serviço `cdc` sobe de `1g` para `1536m`: as duas tentativas de reduzir o uso de memória (lote menor, filtro mais estreito) não resolveram o limite, e o diagnóstico (acúmulo de commits pequenos no Iceberg ao longo do snapshot) é um problema de manutenção do catálogo, não de como o consumidor lê cada lote — ver Gatilho de revisão.
+Os dois caminhos ficam, com papéis distintos, ambos em **Iceberg**:
+- **lote:** é o caminho principal. É o mais barato, é idempotente e é o único que reprocessa a janela de dado atrasado e compacta os arquivos pequenos;
+- **CDC:** cobre a latência de segundos. Não é usado para carga inicial nem para reprocessamento em massa;
+- **`cdc.*`:** existe em paralelo a `lote.*`, com o mesmo esquema, para medir e reconciliar os dois caminhos;
+- o `cdc` fica com `mem_limit: 1536m`.
 
 ## Consequências
 
-**Ganhos**
+**O que ganhamos:** o lote atende à latência tolerada, e o CDC demonstra a entrega em segundos que a E2 pede. A mudança de partição custou só metadado. Com dois caminhos no mesmo esquema, dá para reconciliar origem × lote × CDC por carga (`lakehouse/reconciliar.py`).
 
-- O lote sozinho já atende a latência tolerada (horas); o CDC é o que permite declarar e demonstrar uma semântica de entrega de segundos, item explícito do checklist da E2.
-- A evolução de partição de mês para ano, que esta entrega precisou fazer, custou metadado (0,01 s) por ser Iceberg; em Delta teria custado reescrever a tabela inteira.
-- Os dois caminhos gravando o mesmo esquema permitem reconciliar origem × lote × CDC por carga (`lakehouse/reconciliar.py`), uma evidência que um caminho só não daria.
+**O que perdemos:** três serviços e ao menos 1,9 GiB reservados, mais o consumidor (até 1.536 MiB). O SeaweedFS reiniciou duas vezes sob pressão de memória na carga completa. A janela é reprocessada com `delete` + `append`. Os snapshots antigos não expiram sozinhos.
 
-**Perdas**
-
-- Manter o CDC custa três serviços extras (SeaweedFS, Redpanda, Debezium) somando ao menos 1,9 GiB de memória reservada (384 + 768 + 768 MiB), mais o consumidor (agora até 1.536 MiB) — bem mais do que o lote sozinho.
-- O SeaweedFS reiniciou sozinho, sob pressão de memória, duas vezes durante os testes de carga completa desta sessão (19/10/2026), interrompendo a exportação do lote no meio (recuperado ao reexecutar — a carga é idempotente, mas é uma fragilidade operacional real).
-- `pyiceberg` 0.12 não escreve em fluxo numa tabela particionada: o reprocessamento da janela precisa de `delete` seguido de `append` em bloco, em vez de uma única operação.
-- Arquivos antigos de partições reescritas pela janela ficam no S3 até os snapshots antigos do Iceberg expirarem — não há expiração automática configurada ainda.
-
-**Irreversibilidade**
-
-Desistir do CDC e manter só o lote é reversível e barato: basta parar o serviço `cdc` e remover o namespace `cdc.*` (usado só para comparação, não é referenciado por nenhuma consulta de produção). Desistir do lote não é: só ele reprocessa a janela de dado atrasado e só ele compacta os arquivos pequenos do CDC; sem o lote, a mesma lógica teria que ser reescrita dentro do consumidor de CDC.
+**O que se torna irreversível:** desistir do CDC é barato (parar o serviço, apagar `cdc.*`). Desistir do lote não é: a janela e a compactação teriam de ser reescritas dentro do consumidor.
 
 ## Gatilho de revisão
 
 Revisar se ocorrer qualquer uma destas condições:
-
-- o pico de memória do `cdc` passar de **1.536 MiB** mesmo depois do ajuste desta ADR — sinal de que o problema é o acúmulo de metadado do Iceberg ao longo do snapshot (não a folga de memória), e a correção passa a ser compactar manifests durante o próprio snapshot, não aumentar o limite de novo;
-- o SeaweedFS voltar a reiniciar sob carga depois do ajuste de memória — trocar o armazenamento de objetos;
-- alguma pergunta da plataforma passar a exigir, de forma sistemática, latência de segundos (hoje tolerada em horas) — o papel do lote como caminho principal deixa de se sustentar, e caberia reavaliar se o CDC vira o caminho único;
-- `pyiceberg` liberar escrita em fluxo numa tabela particionada — simplificar `lakehouse/janela.py`, removendo o `delete`+`append` em bloco.
+- a memória do `cdc` passar de **1.536 MiB**. A correção passa a ser compactar manifests durante o snapshot, não subir o limite de novo;
+- o SeaweedFS voltar a reiniciar sob carga. Troca-se o armazenamento de objetos;
+- uma pergunta da plataforma exigir latência de segundos de forma sistemática. O CDC vira candidato a caminho único;
+- o `pyiceberg` escrever em fluxo em tabela particionada. Simplifica-se `lakehouse/janela.py`.
 
 ## Revisão em 2026-12-02 (E4)
 
-- **Memória do `cdc` acima de 1.536 MiB:** não medida de novo. O perfil `e2` não foi rodado desde 19/10. A E3 e a E4 usam o perfil `e3`, que não sobe o CDC.
-- **SeaweedFS reiniciando sob carga:** não disparou no perfil `e3`. Na subida do zero usada nas medições de 02/12 (amostra), `docker inspect` deu `RestartCount = 0` no SeaweedFS e nos demais serviços. Sem CDC, a pressão de memória que o derrubava na E2 não existe.
-- **Latência de segundos exigida de forma sistemática:** não disparou. O consumidor mais rápido da E4, a fila de regulação, recebe uma vez por dia ([ADR 0005](0005-dado-disponibilizado-por-metricas-publicadas-e-push.md)), e o lote continua sendo o caminho que alimenta o consumo.
-- **`pyiceberg` com escrita em fluxo em tabela particionada:** não verificado nesta entrega.
-- **Consequência alterada pela E4:** "não há expiração automática de snapshots" deixou de ser verdade para o período descartado. O descarte da LGPD expira os snapshots e apaga Parquet e manifestos órfãos. A viagem no tempo passa a ter um limite: o corte de retenção.
-- Este ADR passa das duas páginas que o guia pede (cerca de 1.900 palavras). Fica como está, porque é o registro da E2. A versão enxuta seria a decisão, os dois quadros de alternativas e o gatilho.
+- **Memória do `cdc`:** não medida de novo. O perfil `e2` não rodou desde 19/10; a E3 e a E4 usam o `e3`, que não sobe o CDC.
+- **SeaweedFS:** não disparou no `e3`. Na subida do zero de 02/12, `RestartCount = 0` em todos os serviços.
+- **Latência de segundos:** não disparou. O consumidor mais rápido, a fila de regulação, recebe uma vez por dia ([ADR 0005](0005-dado-disponibilizado-por-metricas-publicadas-e-push.md)).
+- **`pyiceberg`:** não verificado.
+- **Consequência alterada:** o descarte da LGPD expira os snapshots e apaga Parquet e manifestos órfãos. A viagem no tempo passa a ir só até o corte de retenção.
