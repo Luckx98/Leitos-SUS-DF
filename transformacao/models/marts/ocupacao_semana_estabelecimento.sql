@@ -67,4 +67,4 @@ left join {{ ref('stg_maturidade') }} as mat
 left join referencia as ref
     on ref.uf = case s.cod_uf when '53' then 'DF' when '52' then 'GO' else s.cod_uf end
 where true
-{{ filtrar_anos('semana') }}
+{{ filtrar_anos('s.semana') }}
