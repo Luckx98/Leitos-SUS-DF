@@ -43,7 +43,8 @@ class TestNomeArquivo(unittest.TestCase):
         self.assertEqual(_interpretar(Path("LTDF2501.dbc")).fonte, "CNES_LT")
 
     def test_ignora_outros_arquivos(self):
-        self.assertIsNone(_interpretar(Path("RDDF2501.dbf")))
+        # .dbf é aceito desde o recorte da amostra (LGPD); outras extensões não.
+        self.assertIsNone(_interpretar(Path("RDDF2501.csv")))
         self.assertIsNone(_interpretar(Path("TAB_SIH.zip")))
 
 

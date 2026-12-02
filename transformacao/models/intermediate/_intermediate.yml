@@ -1,0 +1,27 @@
+version: 2
+
+# Intermediate: as regras de negócio antes dos marts. As métricas vêm de macros/metricas.sql.
+models:
+  - name: int_capitulo
+    description: Capítulos da CID-10 pelo intervalo do código de três caracteres; os intervalos não se sobrepõem.
+  - name: int_estabelecimento_scd
+    description: >
+      Uma linha por versão de cadastro de um estabelecimento (SCD tipo 2), vigente de
+      competencia_inicio até a véspera da versão seguinte. A região do DF vem da tabela
+      curada; em GO, do município.
+  - name: int_internacao
+    description: >
+      Uma linha por AIH, com a versão do estabelecimento vigente no mês da saída e o capítulo
+      da CID. Saída anterior à primeira versão conhecida usa essa versão e marca cadastro_posterior.
+  - name: int_leito_estabelecimento_mes
+    description: Leitos SUS por estabelecimento e competência, pela versão de cadastro vigente.
+  - name: int_leito_regiao_mes
+    description: Leitos SUS por região e competência, pela versão de cadastro vigente.
+  - name: int_paciente_dia
+    description: >
+      Grão fino, não persistido: um paciente-dia, da véspera da alta para trás, tantos dias
+      quanto dias_permanencia. É o numerador da ocupação e a base das causas.
+  - name: int_semana
+    description: >
+      Uma linha por região de saúde e semana ISO, com leitos do mês da segunda-feira,
+      paciente-dias e as métricas da camada semântica. ocupacao_semana_regiao publica esta tabela.

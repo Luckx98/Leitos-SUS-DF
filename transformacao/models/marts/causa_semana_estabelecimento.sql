@@ -1,15 +1,7 @@
 -- Uma linha por estabelecimento, semana ISO e capítulo da CID-10.
-with base as (
-    select
-        cnes,
-        cod_regiao_saude,
-        semana,
-        capitulo_cid,
-        any_value(capitulo_nome) as capitulo_nome,
-        count(*)::bigint as paciente_dias
-    from {{ ref('int_paciente_dia') }}
-    group by 1, 2, 3, 4
-)
+-- Capítulos com menos de k internações na célula entram no grupo suprimido
+-- (macros/supressao.sql, LGPD): no grão do hospital, a célula pequena é a regra.
+with {{ causa_com_supressao(['cnes', 'cod_regiao_saude']) }}
 select
     cnes,
     cod_regiao_saude,
@@ -18,8 +10,9 @@ select
     capitulo_cid,
     capitulo_nome,
     paciente_dias,
+    internacoes,
     paciente_dias / sum(paciente_dias) over (partition by cnes, cod_regiao_saude, semana) as parcela,
     current_timestamp as construida_em
-from base
+from celula
 where true
 {{ filtrar_anos('semana') }}

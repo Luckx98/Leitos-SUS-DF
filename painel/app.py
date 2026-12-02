@@ -1,14 +1,32 @@
-"""Painel de ocupação estimada por região de saúde e estabelecimento."""
+"""Painel de ocupação estimada por região de saúde e estabelecimento.
+
+O painel não calcula métrica: lê as colunas que a camada semântica publicou
+(`consumo.metrica_*`, definidas em transformacao/macros/metricas.sql) e só
+junta anos ou lugares pelas regras de `painel/metricas.py`.
+"""
 
 from __future__ import annotations
 
 import os
+import sys
 from datetime import date
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import psycopg
 import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from metricas import combinar_causas, combinar_ocupacao  # noqa: E402
+
+# Limiar de excesso: o publicado em consumo.metrica_regiao_ano substitui este
+# valor ao carregar; o painel não escolhe o seu.
+LIMIAR = 0.85
+
+
+def _pct(valor: float, casas: int = 0) -> str:
+    return f"{valor:.{casas}%}"
 
 st.set_page_config(page_title="Leitos SUS-DF", layout="wide")
 st.markdown(
@@ -33,11 +51,11 @@ def _consultar(sql: str, parametros: tuple = ()) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=300)
-def carregar(uf: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def carregar(uf: str) -> dict[str, pd.DataFrame]:
     ocupacao = _consultar(
         """
         SELECT r.nome AS regiao, o.cod_regiao_saude, o.semana, o.ano, o.paciente_dias,
-               o.leitos_sus, o.ocupacao, o.acima_de_85, o.provisoria
+               o.leitos_sus, o.leitos_ocupados_estimados, o.ocupacao, o.acima_de_85, o.provisoria
         FROM consumo.ocupacao_semana_regiao o
         JOIN consumo.dim_regiao_saude r USING (cod_regiao_saude)
         WHERE r.cod_uf = %s
@@ -45,36 +63,40 @@ def carregar(uf: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Data
         """,
         (uf,),
     )
+    regioes_ano = _consultar(
+        """
+        SELECT m.ano, m.cod_regiao_saude, m.semanas, m.semanas_acima_de_85, m.paciente_dias,
+               m.leito_dias, m.pico_ocupacao, m.limiar_ocupacao
+        FROM consumo.metrica_regiao_ano m
+        WHERE m.cod_uf = %s
+        """,
+        (uf,),
+    )
     causas = _consultar(
         """
-        SELECT o.cod_regiao_saude, c.semana, c.capitulo_cid, c.capitulo_nome,
-               c.paciente_dias, c.parcela
-        FROM consumo.causa_semana_regiao c
-        JOIN consumo.ocupacao_semana_regiao o USING (cod_regiao_saude, semana)
-        JOIN consumo.dim_regiao_saude r ON r.cod_regiao_saude = o.cod_regiao_saude
-        WHERE o.acima_de_85 AND r.cod_uf = %s
+        SELECT m.ano, m.cod_regiao_saude, m.capitulo_cid, m.capitulo_nome, m.paciente_dias_excesso
+        FROM consumo.metrica_causa_excesso_regiao_ano m
+        WHERE m.cod_uf = %s
         """,
         (uf,),
     )
     hospitais = _consultar(
         """
-        SELECT
-            o.ano,
-            o.cnes,
-            max(o.estabelecimento) AS estabelecimento,
-            max(o.tipo_unidade) AS tipo_unidade,
-            o.cod_regiao_saude,
-            max(r.nome) AS regiao,
-            count(*) FILTER (WHERE o.acima_de_85) AS semanas_acima,
-            count(*) AS semanas_observadas,
-            max(o.ocupacao) AS pico_ocupacao
-        FROM consumo.ocupacao_semana_estabelecimento o
+        SELECT m.ano, m.cnes, m.estabelecimento, m.tipo_unidade, m.cod_regiao_saude,
+               r.nome AS regiao, m.semanas, m.semanas_acima_de_85, m.paciente_dias,
+               m.leito_dias, m.pico_ocupacao
+        FROM consumo.metrica_estabelecimento_ano m
         JOIN consumo.dim_regiao_saude r USING (cod_regiao_saude)
-        WHERE r.cod_uf = %s
-        GROUP BY o.ano, o.cnes, o.cod_regiao_saude
-        ORDER BY o.ano, semanas_acima DESC, pico_ocupacao DESC, estabelecimento
+        WHERE m.cod_uf = %s
         """,
         (uf,),
+    )
+    definicoes = _consultar(
+        """
+        SELECT nome, descricao, unidade, formula_sql, combinacao
+        FROM consumo.metrica_definicao
+        ORDER BY nome
+        """
     )
     freshness = _consultar(
         """
@@ -83,7 +105,14 @@ def carregar(uf: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Data
         WHERE tabela = 'ocupacao_semana_regiao'
         """
     )
-    return ocupacao, causas, hospitais, freshness
+    return {
+        "ocupacao": ocupacao,
+        "regioes_ano": regioes_ano,
+        "causas": causas,
+        "hospitais": hospitais,
+        "definicoes": definicoes,
+        "freshness": freshness,
+    }
 
 
 @st.cache_data(ttl=300)
@@ -91,35 +120,29 @@ def carregar_hospital(
     uf: str,
     cnes: str,
     cod_regiao: str,
-    inicio_periodo: date,
-    fim_periodo: date,
+    ano_inicial: int,
+    ano_final: int,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     ocupacao = _consultar(
         """
         SELECT estabelecimento, tipo_unidade, semana, paciente_dias, leitos_sus,
-               ocupacao, acima_de_85, provisoria
+               leitos_ocupados_estimados, ocupacao, acima_de_85, provisoria
         FROM consumo.ocupacao_semana_estabelecimento o
-        JOIN consumo.dim_regiao_saude r USING (cod_regiao_saude)
-        WHERE r.cod_uf = %s AND o.cnes = %s AND o.cod_regiao_saude = %s
-          AND o.semana >= %s AND o.semana < %s
+        WHERE o.cod_uf = %s AND o.cnes = %s AND o.cod_regiao_saude = %s
+          AND o.ano BETWEEN %s AND %s
         ORDER BY semana
         """,
-        (uf, cnes, cod_regiao, inicio_periodo, fim_periodo),
+        (uf, cnes, cod_regiao, ano_inicial, ano_final),
     )
     causas = _consultar(
         """
-        SELECT c.capitulo_cid, c.capitulo_nome, sum(c.paciente_dias)::bigint AS paciente_dias
-        FROM consumo.causa_semana_estabelecimento c
-        JOIN consumo.ocupacao_semana_estabelecimento o
-          USING (cnes, cod_regiao_saude, semana)
-        WHERE c.cnes = %s AND c.cod_regiao_saude = %s AND o.acima_de_85
-          AND o.semana >= %s AND o.semana < %s
-        GROUP BY c.capitulo_cid, c.capitulo_nome
-        ORDER BY paciente_dias DESC
+        SELECT m.ano, m.capitulo_cid, m.capitulo_nome, m.paciente_dias_excesso
+        FROM consumo.metrica_causa_excesso_estabelecimento_ano m
+        WHERE m.cnes = %s AND m.cod_regiao_saude = %s AND m.ano BETWEEN %s AND %s
         """,
-        (cnes, cod_regiao, inicio_periodo, fim_periodo),
+        (cnes, cod_regiao, ano_inicial, ano_final),
     )
-    return ocupacao, causas
+    return ocupacao, combinar_causas(causas)
 
 
 def _rotulo_hospital(linha: pd.Series) -> str:
@@ -208,17 +231,16 @@ def _grafico_regional(recorte: pd.DataFrame, todas_regioes: bool) -> None:
                 ),
             )
         )
-    limite = alt.Chart(pd.DataFrame({"ocupacao": [0.85]})).mark_rule(
+    limite = alt.Chart(pd.DataFrame({"ocupacao": [LIMIAR]})).mark_rule(
         strokeDash=[6, 4], color="#b45309"
     ).encode(y="ocupacao:Q")
     st.altair_chart(serie + limite, use_container_width=True)
 
 
 def _grafico_demanda_capacidade(serie: pd.DataFrame) -> None:
-    ocupacao_estimada = serie[["semana", "paciente_dias"]].assign(
-        serie="Leitos ocupados (estimativa)",
-        leitos=serie["paciente_dias"] / 7,
-    )
+    ocupacao_estimada = serie[["semana", "leitos_ocupados_estimados"]].rename(
+        columns={"leitos_ocupados_estimados": "leitos"}
+    ).assign(serie="Leitos ocupados (estimativa)")
     capacidade = serie[["semana", "leitos_sus"]].rename(
         columns={"leitos_sus": "leitos"}
     ).assign(serie="Leitos cadastrados (CNES)")
@@ -262,20 +284,17 @@ def _grafico_demanda_capacidade(serie: pd.DataFrame) -> None:
     )
 
 
-def _grafico_causas(causas: pd.DataFrame, contexto: str) -> None:
-    if causas.empty:
-        st.write("Sem semanas acima de 85%, não há excesso para abrir por causa.")
+def _grafico_causas(resumo: pd.DataFrame, contexto: str) -> None:
+    """`resumo` vem de combinar_causas: um capítulo por linha, com a parcela publicada."""
+    if resumo.empty:
+        st.write(f"Sem semanas acima de {_pct(LIMIAR)}, não há excesso para abrir por causa.")
         return
-    resumo = causas.groupby("capitulo_nome", as_index=False)["paciente_dias"].sum().sort_values(
-        "paciente_dias", ascending=False
-    )
-    total_paciente_dias = resumo["paciente_dias"].sum()
-    if total_paciente_dias > 0:
+    resumo = resumo.rename(columns={"paciente_dias_excesso": "paciente_dias"})
+    if resumo["paciente_dias"].sum() > 0:
         principal = resumo.iloc[0]
-        parcela_principal = principal["paciente_dias"] / total_paciente_dias
         st.caption(
             f"Maior participação: {principal['capitulo_nome']} — "
-            f"{parcela_principal:.1%} dos paciente-dias por capítulo neste recorte. "
+            f"{principal['parcela_excesso']:.1%} dos paciente-dias por capítulo neste recorte. "
             "Isso não indica causalidade."
         )
     else:
@@ -285,7 +304,7 @@ def _grafico_causas(causas: pd.DataFrame, contexto: str) -> None:
             alt.Chart(resumo)
             .mark_bar(color="#426F9B")
             .encode(
-                x=alt.X("paciente_dias:Q", title="Paciente-dias nas semanas acima de 85%"),
+                x=alt.X("paciente_dias:Q", title=f"Paciente-dias nas semanas acima de {_pct(LIMIAR)}"),
                 y=alt.Y(
                     "capitulo_nome:N",
                     sort="-x",
@@ -298,8 +317,14 @@ def _grafico_causas(causas: pd.DataFrame, contexto: str) -> None:
         )
         st.altair_chart(barras, use_container_width=True)
     else:
-        tabela = resumo.rename(
-            columns={"capitulo_nome": "Capítulo CID-10", "paciente_dias": "Paciente-dias"}
+        tabela = resumo[["capitulo_nome", "paciente_dias", "parcela_excesso"]].copy()
+        tabela["parcela_excesso"] = tabela["parcela_excesso"].map(lambda valor: f"{valor:.1%}")
+        tabela = tabela.rename(
+            columns={
+                "capitulo_nome": "Capítulo CID-10",
+                "paciente_dias": "Paciente-dias",
+                "parcela_excesso": "Parcela",
+            }
         )
         _mostrar_tabela(tabela)
 cabecalho, filtro_uf = st.columns([3, 1])
@@ -312,26 +337,51 @@ with filtro_uf:
     uf_nome = st.selectbox("UF", ["Distrito Federal", "Goiás"], key="uf")
 uf = "53" if uf_nome.startswith("Distrito") else "52"
 
-with st.expander("Sobre a estimativa de ocupação"):
-    st.write(
-        "A ocupação é estimada por paciente-dias ÷ (leitos SUS cadastrados × 7). "
-        "Os dados não identificam o tipo de leito ocupado por cada AIH; por isso, "
-        "o painel não apresenta uma taxa de ocupação por tipo de leito."
-    )
-
 try:
-    ocupacao, causas, hospitais, freshness = carregar(uf)
+    dados = carregar(uf)
 except psycopg.Error as erro:
     st.error(f"Não foi possível consultar os dados publicados no schema consumo ({erro}).")
     st.stop()
+
+ocupacao = dados["ocupacao"]
+regioes_ano = dados["regioes_ano"]
+causas = dados["causas"]
+hospitais = dados["hospitais"]
+definicoes = dados["definicoes"]
+freshness = dados["freshness"]
 
 if ocupacao.empty:
     st.warning("Não há semanas com leito SUS para esta UF no recorte carregado.")
     st.stop()
 
+if not regioes_ano.empty:
+    LIMIAR = float(regioes_ano["limiar_ocupacao"].iloc[0])
+ROTULO_LIMIAR = _pct(LIMIAR)
+
+with st.expander("Sobre a estimativa de ocupação"):
+    st.write(
+        f"A ocupação é estimada por paciente-dias ÷ (leitos SUS cadastrados × 7); excesso é "
+        f"ocupação acima de {ROTULO_LIMIAR}. "
+        "Os dados não identificam o tipo de leito ocupado por cada AIH; por isso, "
+        "o painel não apresenta uma taxa de ocupação por tipo de leito."
+    )
+    st.caption(
+        "Definição de cada métrica, como publicada em consumo.metrica_definicao "
+        "(a mesma que o dbt usa para calcular)."
+    )
+    _mostrar_tabela(
+        definicoes.rename(
+            columns={
+                "nome": "Métrica",
+                "descricao": "Definição",
+                "unidade": "Unidade",
+                "formula_sql": "Fórmula (SQL)",
+                "combinacao": "Como juntar anos ou lugares",
+            }
+        )
+    )
+
 ocupacao["semana"] = pd.to_datetime(ocupacao["semana"])
-if not causas.empty:
-    causas["semana"] = pd.to_datetime(causas["semana"])
 
 anos_disponiveis = sorted(ocupacao["semana"].dt.year.unique().tolist())
 regioes = ocupacao[["cod_regiao_saude", "regiao"]].drop_duplicates().sort_values("regiao")
@@ -347,24 +397,13 @@ else:
     ano_inicial = ano_final = anos_disponiveis[0]
     st.caption(f"Período disponível: {ano_inicial}")
 
-inicio_periodo = date(ano_inicial, 1, 1)
-fim_periodo = date(ano_final + 1, 1, 1)
 ocupacao = ocupacao[ocupacao["semana"].dt.year.between(ano_inicial, ano_final)].copy()
-if not causas.empty:
-    causas = causas[causas["semana"].dt.year.between(ano_inicial, ano_final)].copy()
-hospitais = hospitais[hospitais["ano"].between(ano_inicial, ano_final)]
-hospitais = (
-    hospitais.groupby(
-        ["cnes", "estabelecimento", "tipo_unidade", "cod_regiao_saude", "regiao"],
-        as_index=False,
-    )
-    .agg(
-        semanas_acima=("semanas_acima", "sum"),
-        semanas_observadas=("semanas_observadas", "sum"),
-        pico_ocupacao=("pico_ocupacao", "max"),
-    )
-    .sort_values(["semanas_acima", "pico_ocupacao", "estabelecimento"], ascending=[False, False, True])
-)
+regioes_ano = regioes_ano[regioes_ano["ano"].between(ano_inicial, ano_final)]
+causas = causas[causas["ano"].between(ano_inicial, ano_final)]
+hospitais = combinar_ocupacao(
+    hospitais[hospitais["ano"].between(ano_inicial, ano_final)],
+    ["cnes", "estabelecimento", "tipo_unidade", "cod_regiao_saude", "regiao"],
+).sort_values(["semanas_acima_de_85", "pico_ocupacao", "estabelecimento"], ascending=[False, False, True])
 
 if (ocupacao["semana"].max() - ocupacao["semana"].min()).days < 40:
     st.info(
@@ -386,16 +425,23 @@ escolha_regiao = st.selectbox(
     format_func=lambda item: item[1],
 )
 codigo_regiao = escolha_regiao[0]
-recorte = ocupacao if codigo_regiao == "Todas" else ocupacao[ocupacao["cod_regiao_saude"] == codigo_regiao]
-excesso = recorte[recorte["acima_de_85"]]
+todas = codigo_regiao == "Todas"
+recorte = ocupacao if todas else ocupacao[ocupacao["cod_regiao_saude"] == codigo_regiao]
+recorte_ano = regioes_ano if todas else regioes_ano[regioes_ano["cod_regiao_saude"] == codigo_regiao]
+# Cada região separada: o pico e a contagem são por região, a ocupação do período é a do recorte.
+por_regiao = combinar_ocupacao(recorte_ano, ["cod_regiao_saude"])
+do_recorte = combinar_ocupacao(recorte_ano.assign(recorte="recorte"), ["recorte"])
 
 st.header("Visão geral")
-colunas = st.columns(3)
-pico = recorte["ocupacao"].max()
+colunas = st.columns(4)
+regiao_semanas_acima = int(por_regiao["semanas_acima_de_85"].sum())
+pico = por_regiao["pico_ocupacao"].max() if not por_regiao.empty else float("nan")
+ocupacao_periodo = do_recorte["ocupacao_periodo"].iloc[0] if not do_recorte.empty else float("nan")
 metricas = [
     ("Semanas no recorte", f"{recorte['semana'].nunique()}"),
-    ("Região-semanas acima de 85%", f"{len(excesso):,}".replace(",", ".")),
+    (f"Região-semanas acima de {ROTULO_LIMIAR}", f"{regiao_semanas_acima:,}".replace(",", ".")),
     ("Maior ocupação regional", "—" if pd.isna(pico) else f"{pico:.0%}"),
+    ("Ocupação do período", "—" if pd.isna(ocupacao_periodo) else f"{ocupacao_periodo:.0%}"),
 ]
 for coluna, (rotulo, valor) in zip(colunas, metricas, strict=True):
     with coluna:
@@ -414,18 +460,18 @@ if (recorte["ocupacao"] > 1).any():
 
 st.subheader("Ocupação semanal por região")
 if _escolher_visualizacao("ocupacao-regional"):
-    _grafico_regional(recorte, codigo_regiao == "Todas")
+    _grafico_regional(recorte, todas)
 else:
     tabela_regional = _tabela_ocupacao(recorte)
     _mostrar_tabela(tabela_regional)
 st.header("Hospitais")
-st.subheader("Hospitais com semanas acima de 85%")
-hospitais_recorte = hospitais if codigo_regiao == "Todas" else hospitais[
+st.subheader(f"Hospitais com semanas acima de {ROTULO_LIMIAR}")
+hospitais_recorte = hospitais if todas else hospitais[
     hospitais["cod_regiao_saude"] == codigo_regiao
 ]
-hospitais_criticos = hospitais_recorte[hospitais_recorte["semanas_acima"] > 0].head(10).copy()
+hospitais_criticos = hospitais_recorte[hospitais_recorte["semanas_acima_de_85"] > 0].head(10).copy()
 if hospitais_criticos.empty:
-    st.write("Nenhum hospital deste recorte teve semana acima de 85%.")
+    st.write(f"Nenhum hospital deste recorte teve semana acima de {ROTULO_LIMIAR}.")
 else:
     hospitais_criticos["rotulo"] = hospitais_criticos.apply(_rotulo_hospital, axis=1)
     ranking = (
@@ -433,8 +479,8 @@ else:
         .mark_bar(color="#8F614B")
         .encode(
             x=alt.X(
-                "semanas_acima:Q",
-                title="Semanas acima de 85%",
+                "semanas_acima_de_85:Q",
+                title=f"Semanas acima de {ROTULO_LIMIAR}",
                 axis=alt.Axis(tickMinStep=1, format="d"),
                 scale=alt.Scale(domainMin=0, nice=False),
             ),
@@ -448,7 +494,7 @@ else:
                 "rotulo",
                 "regiao",
                 "tipo_unidade",
-                "semanas_acima",
+                "semanas_acima_de_85",
                 alt.Tooltip("pico_ocupacao:Q", title="Pico de ocupação", format=".1%"),
             ],
         )
@@ -459,33 +505,34 @@ else:
             "cnes",
             "regiao",
             "tipo_unidade",
-            "semanas_acima",
-            "semanas_observadas",
+            "semanas_acima_de_85",
+            "semanas",
             "pico_ocupacao",
+            "ocupacao_periodo",
         ]
     ].copy()
-    tabela_hospitais["pico_ocupacao"] = tabela_hospitais["pico_ocupacao"].map(
-        lambda valor: f"{valor:.1%}"
-    )
+    for coluna in ("pico_ocupacao", "ocupacao_periodo"):
+        tabela_hospitais[coluna] = tabela_hospitais[coluna].map(lambda valor: f"{valor:.1%}")
     tabela_hospitais = tabela_hospitais.rename(
         columns={
             "estabelecimento": "Hospital",
             "cnes": "CNES",
             "regiao": "Região",
             "tipo_unidade": "Tipo de unidade",
-            "semanas_acima": "Semanas acima de 85%",
-            "semanas_observadas": "Semanas observadas",
+            "semanas_acima_de_85": f"Semanas acima de {ROTULO_LIMIAR}",
+            "semanas": "Semanas observadas",
             "pico_ocupacao": "Pico de ocupação",
+            "ocupacao_periodo": "Ocupação do período",
         }
     )
     if _escolher_visualizacao("ranking-hospitais", padrao="Tabela"):
         st.altair_chart(ranking, use_container_width=True)
-        st.caption("Cada barra representa a quantidade de semanas em que a ocupação estimada passou de 85%.")
+        st.caption(f"Cada barra representa a quantidade de semanas em que a ocupação estimada passou de {ROTULO_LIMIAR}.")
     else:
         _mostrar_tabela(tabela_hospitais)
 
 hospitais_opcoes = hospitais_recorte.sort_values(
-    ["semanas_acima", "pico_ocupacao", "estabelecimento"], ascending=[False, False, True]
+    ["semanas_acima_de_85", "pico_ocupacao", "estabelecimento"], ascending=[False, False, True]
 )
 chaves_hospital = [
     (str(linha.cnes).strip(), str(linha.cod_regiao_saude).strip())
@@ -506,8 +553,8 @@ if hospital_selecionado is not None:
         serie_hospital, causas_hospital = carregar_hospital(
             uf,
             *hospital_selecionado,
-            inicio_periodo,
-            fim_periodo,
+            ano_inicial,
+            ano_final,
         )
     except psycopg.Error as erro:
         st.error(f"Não foi possível consultar a série do hospital ({erro}).")
@@ -529,16 +576,13 @@ if hospital_selecionado is not None:
         tabela_hospital = _tabela_ocupacao(serie_hospital)
         _mostrar_tabela(tabela_hospital)
     if hosp_excesso.empty:
-        st.info("Este hospital não teve semana acima de 85% no período selecionado.")
+        st.info(f"Este hospital não teve semana acima de {ROTULO_LIMIAR} no período selecionado.")
     st.subheader("Causas nas semanas críticas do hospital")
     _grafico_causas(causas_hospital, "hospital")
 
 st.header("Causas")
 st.subheader("Capítulos da CID nas semanas críticas da região")
-if codigo_regiao != "Todas" and not causas.empty:
-    causas_regiao = causas[causas["cod_regiao_saude"] == codigo_regiao]
-else:
-    causas_regiao = causas
-_grafico_causas(causas_regiao, "regiao")
+causas_regiao = causas if todas else causas[causas["cod_regiao_saude"] == codigo_regiao]
+_grafico_causas(combinar_causas(causas_regiao), "regiao")
 
 st.caption(f"Consulta em {date.today():%d/%m/%Y}. Fonte: SIH/SUS e CNES, agregados no schema consumo.")

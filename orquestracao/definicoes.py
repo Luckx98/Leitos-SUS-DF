@@ -1,8 +1,10 @@
-"""Grafo da E3: lote, marts, publicação com retry, freshness e backfill por ano."""
+"""Grafo da E3 e da E4: lote, marts, publicação com retry, freshness, backfill por ano,
+ETL reverso para a fila da Central de Regulação e descarte do bruto (LGPD)."""
 
 from dagster import (
     AssetExecutionContext,
     AssetSelection,
+    Backoff,
     DefaultScheduleStatus,
     Definitions,
     Failure,
@@ -11,9 +13,11 @@ from dagster import (
     StaticPartitionsDefinition,
     asset,
     define_asset_job,
+    MaterializeResult,
 )
 
-PARTICOES_ANO = StaticPartitionsDefinition([str(ano) for ano in range(2021, 2027)])
+# Desde 2020: as competências de 2021 trazem AIHs com saída (e paciente-dia) em 2020.
+PARTICOES_ANO = StaticPartitionsDefinition([str(ano) for ano in range(2020, 2027)])
 
 
 @asset(group_name="e3", description="O lakehouse de lote tem snapshot de internação.")
@@ -66,6 +70,24 @@ def freshness() -> dict:
 
 
 @asset(
+    deps=[publicar_consumo],
+    group_name="e3",
+    # Destino fora do ar: 3 tentativas (espera de 5 s e depois 15 s). Esgotadas, o asset
+    # fica com falha e o envio seguinte manda a janela inteira de novo.
+    retry_policy=RetryPolicy(max_retries=2, delay=5, backoff=Backoff.EXPONENTIAL),
+    description=(
+        "ETL reverso: empurra as semanas acima do limiar (últimas 8 com dado) para a fila "
+        "da Central de Regulação. Idempotente; cada tentativa fica em reverso.envio."
+    ),
+)
+def alertas_regulacao() -> MaterializeResult:
+    from reverso.enviar import enviar
+
+    resultado = enviar()
+    return MaterializeResult(metadata={chave: str(valor) for chave, valor in resultado.items()})
+
+
+@asset(
     partitions_def=PARTICOES_ANO,
     group_name="backfill",
     description="Reconstrói um ano e publica só esse ano no consumo, sem apagar os outros.",
@@ -82,6 +104,7 @@ def consumo_ano(context: AssetExecutionContext) -> None:
 pipeline_analitico = define_asset_job("pipeline_analitico", selection=AssetSelection.groups("e3"))
 republicar = define_asset_job("republicar", selection=AssetSelection.assets(publicar_consumo))
 backfill_ano = define_asset_job("backfill_ano", selection=AssetSelection.assets(consumo_ano))
+enviar_alertas = define_asset_job("enviar_alertas", selection=AssetSelection.assets(alertas_regulacao))
 
 agenda_diaria = ScheduleDefinition(
     job=pipeline_analitico,
@@ -90,8 +113,37 @@ agenda_diaria = ScheduleDefinition(
     default_status=DefaultScheduleStatus.RUNNING,
 )
 
+@asset(
+    group_name="lgpd",
+    description="Apaga do volume e do bucket o arquivo RD (com NASC e CEP) com mais de 6 meses.",
+)
+def descarte_bruto() -> None:
+    from datetime import date
+
+    from governanca.descarte import descartar
+    from governanca.retencao import corte_bruto_rotina
+
+    descartar(
+        corte_bruto_rotina(date.today()),
+        {"bruto"},
+        executar=True,
+        motivo="rotina mensal: arquivo bruto com NASC e CEP além de 6 meses",
+    )
+
+
+rotina_descarte_bruto = define_asset_job("descarte_bruto", selection=AssetSelection.assets(descarte_bruto))
+
+# O microdado (origem e lakehouse) não tem agenda: o descarte anual é
+# irreversível e passa por simulação e revisão humana (docs/e4/02-lgpd.md).
+agenda_descarte_bruto = ScheduleDefinition(
+    job=rotina_descarte_bruto,
+    cron_schedule="0 4 1 * *",
+    execution_timezone="America/Sao_Paulo",
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+
 defs = Definitions(
-    assets=[lote_conferido, marts, publicar_consumo, freshness, consumo_ano],
-    jobs=[pipeline_analitico, republicar, backfill_ano],
-    schedules=[agenda_diaria],
+    assets=[lote_conferido, marts, publicar_consumo, freshness, alertas_regulacao, consumo_ano, descarte_bruto],
+    jobs=[pipeline_analitico, republicar, backfill_ano, enviar_alertas, rotina_descarte_bruto],
+    schedules=[agenda_diaria, agenda_descarte_bruto],
 )

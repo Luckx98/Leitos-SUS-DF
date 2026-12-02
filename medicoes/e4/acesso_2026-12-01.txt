@@ -1,0 +1,21 @@
+Controle de acesso — 2026-12-02 02:27 UTC, banco leitos
+
+OK     painel_leitor   SELECT em consumo.ocupacao_semana_regiao (todas as regiões)  esperado: lê      obtido: 7 regiões, 28 linhas (dono: 7 regiões, 28)
+OK     painel_leitor   SELECT em consumo.controle_freshness                         esperado: lê      obtido: ('ocupacao_semana_regiao', True)
+OK     painel_leitor   SELECT em public.internacao (origem)                         esperado: negado  obtido: negado: permission denied for schema public
+OK     painel_leitor   SELECT em consumo.fato_internacao (por AIH)                  esperado: negado  obtido: negado: permission denied for table fato_internacao
+OK     painel_leitor   SELECT em semantico.trecho                                   esperado: negado  obtido: negado: permission denied for schema semantico
+OK     painel_leitor   DELETE em consumo.ocupacao_semana_regiao                     esperado: negado  obtido: negado: permission denied for table ocupacao_semana_regiao
+OK     gestor_central  SELECT em consumo.ocupacao_semana_regiao (RLS)               esperado: lê      obtido: regiões ['53006'], 4 linhas (dono: 4 na 53006, 24 nas outras)
+OK     gestor_central  SELECT em consumo.ocupacao_semana_estabelecimento (RLS)      esperado: lê      obtido: regiões ['53006'], 68 linhas (dono: 68 na 53006, 96 nas outras)
+OK     gestor_central  WHERE cod_regiao_saude = '53002' (Oeste, outra região)       esperado: lê      obtido: 0 linhas
+OK     gestor_central  SELECT em acesso.gestor_regiao (mapeamento dos outros)       esperado: negado  obtido: negado: permission denied for table gestor_regiao
+OK     gestor_central  SELECT em public.internacao (origem)                         esperado: negado  obtido: negado: permission denied for schema public
+OK     gestor_central  UPDATE em consumo.ocupacao_semana_regiao                     esperado: negado  obtido: negado: permission denied for table ocupacao_semana_regiao
+OK     analista        SELECT de colunas permitidas em consumo.fato_internacao      esperado: lê      obtido: 3 linha(s)
+OK     analista        SELECT n_aih em consumo.fato_internacao                      esperado: negado  obtido: negado: permission denied for table fato_internacao
+OK     analista        SELECT municipio_residencia em consumo.fato_internacao       esperado: negado  obtido: negado: permission denied for table fato_internacao
+OK     analista        SELECT * em consumo.fato_internacao                          esperado: negado  obtido: negado: permission denied for table fato_internacao
+OK     analista        SELECT em consumo.ocupacao_semana_regiao                     esperado: negado  obtido: negado: permission denied for table ocupacao_semana_regiao
+
+17 de 17 verificações conferem.

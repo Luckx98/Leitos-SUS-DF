@@ -1,0 +1,26 @@
+version: 2
+
+# Staging: uma visão por fonte, só limpeza e a regra de carga vigente.
+models:
+  - name: stg_carga_vigente
+    description: >
+      Uma linha por arquivo concluído: a carga de maior id_carga de cada fonte, UF e
+      competência. Mesma regra de carga_vigente da origem; republicar um arquivo não duplica o fato.
+  - name: stg_internacao
+    description: Uma linha por AIH paga na carga vigente. _ingerido_em é o instante em que o lote gravou a linha.
+  - name: stg_estabelecimento_versao
+    description: >
+      Todas as versões do cadastro do CNES. Uma competência republicada não cria uma segunda
+      linha para o mesmo (cnes, competencia_inicio): fica a de maior id_carga.
+  - name: stg_leito
+    description: Retrato mensal de leitos da carga vigente do CNES-LT.
+  - name: stg_maturidade
+    description: Maturidade do lote; provisório quando o mês de saída tem menos de 3 competências observadas.
+  - name: stg_cid
+    description: CID-10 com descrição.
+  - name: stg_municipio
+    description: Municípios com UF e região de saúde.
+  - name: stg_regiao_saude
+    description: Regiões de saúde do DF e de Goiás.
+  - name: stg_regiao_df
+    description: Região de saúde de cada hospital do DF (tabela curada da Squad).

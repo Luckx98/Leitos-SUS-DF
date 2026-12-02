@@ -23,5 +23,8 @@ COPY transformacao ./transformacao
 COPY orquestracao ./orquestracao
 COPY painel ./painel
 COPY semantico ./semantico
+COPY governanca ./governanca
+COPY regulacao ./regulacao
+COPY reverso ./reverso
 
 CMD ["python", "-m", "loader"]

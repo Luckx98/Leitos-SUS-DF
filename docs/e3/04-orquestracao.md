@@ -22,7 +22,7 @@ A saída fica em `medicoes/e3/retry_*.txt`. O perfil `e3` precisa estar no ar.
 
 ## Backfill
 
-O asset `consumo_ano` é particionado de 2021 a 2026. Cada partição reconstrói os marts daquele ano e publica só essas linhas: apaga o ano no `consumo` e insere de novo, sem mexer nos outros anos.
+O asset `consumo_ano` é particionado de 2020 a 2026 (as competências de 2021 trazem saídas de 2020). Cada partição reconstrói os marts daquele ano e publica só essas linhas: apaga o ano no `consumo` e insere de novo, sem mexer nos outros anos.
 
 ```bash
 scripts/demo_backfill.sh

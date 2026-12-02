@@ -1,0 +1,31 @@
+Formas de entregar o dado (ADR 0005) — 2026-12-02 12:22 UTC
+
+A. Opção nula: CSV agendado (COPY ... TO STDOUT como painel_leitor, mediana de 5)
+   tabelas do painel: 8 arquivos, 702 linhas, 45.0 KiB, 2.2 ms
+   janela de alertas (8 semanas até 2025-01-27): 2 linhas, 0.4 KiB, 0.4 ms
+   regiões no arquivo de hospitais: 7; o gestor_central lê no banco (RLS): 1
+   o arquivo não diz se foi lido, não devolve o andamento do regulador e reentregue não se deduplica sozinho
+
+B. O destino puxa: a fila consultaria o warehouse (consulta da janela, mediana de 20)
+   2 alertas, 0.3 ms; exige login da fila no Postgres e acopla a fila ao esquema de consumo
+
+C. O ETL reverso empurra (escolhida): ler + montar + POST + registrar, mediana de 5
+   2 alertas, 26.8 ms; alertas novos por envio: [2, 0, 0, 0, 0] (o primeiro cria, os seguintes só atualizam)
+
+
+D. Visões escritas à mão no Postgres (camada semântica sem dbt)
+   CREATE VIEW consumo.ocupacao_regiao_ano_manual sobre consumo.ocupacao_semana_regiao e publicar():
+   ERROR: cannot drop table consumo.ocupacao_semana_regiao because other objects depend on it
+   (a publicação recria as tabelas a cada rodada; o consumo ficou com as 28 linhas da rodada anterior).
+   Sem a visão, a publicação conclui.
+
+E. Camada semântica em ferramenta: MetricFlow (Python 3.11 limpo)
+   pip install dbt-core==1.11.9 dbt-duckdb==1.11.1 → 57 pacotes, 201 MB
+   + "dbt-metricflow[duckdb]" → instala sem conflito com as versões fixadas: dbt-metricflow 0.16.0,
+     metricflow 0.214.0, dbt-semantic-interfaces 0.9.0; 67 pacotes, 235 MB (+10 pacotes, +34 MB).
+   Consulta o DuckDB do dbt, que não tem papéis nem RLS: o recorte por região da migração 0009 não vale ali.
+
+F. Onde a fórmula estava escrita à mão (git grep "* 7.0|* 7)|/ 7|0.85" em modelos, testes e painel)
+   08f3725 (antes da camada semântica): 7 ocorrências em 4 arquivos (2 modelos, 1 teste, painel).
+   depois: 0 fora de transformacao/macros/metricas.sql; resta LIMIAR = 0.85 no painel como valor
+   padrão, substituído pelo limiar publicado em consumo.metrica_regiao_ano.

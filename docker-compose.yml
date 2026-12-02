@@ -32,6 +32,11 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-leitos}:${POSTGRES_PASSWORD:-leitos}@postgres:5432/${POSTGRES_DB:-leitos}
       DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD:-debezium}
+      # Logins do controle de acesso (migração 0009).
+      PAINEL_PASSWORD: ${PAINEL_PASSWORD:-painel}
+      GESTOR_PASSWORD: ${GESTOR_PASSWORD:-gestor}
+      ANALISTA_PASSWORD: ${ANALISTA_PASSWORD:-analista}
+      ETL_REVERSO_PASSWORD: ${ETL_REVERSO_PASSWORD:-reverso}
     depends_on:
       postgres:
         condition: service_healthy
@@ -220,13 +225,23 @@ services:
       DUCKDB_PATH: /app/var/analitico.duckdb
       DAGSTER_HOME: /app/var/dagster_home
       MODO: ${MODO:-amostra}
+      DIR_BRUTOS: /dados/brutos
+      # ETL reverso (E4): login próprio, migração 0013.
+      REVERSO_DATABASE_URL: postgresql://etl_reverso:${ETL_REVERSO_PASSWORD:-reverso}@postgres:5432/${POSTGRES_DB:-leitos}
+      REGULACAO_URL: http://regulacao:8600
+      REGULACAO_TOKEN: ${REGULACAO_TOKEN:-troque-este-token}
+      REVERSO_JANELA_SEMANAS: ${REVERSO_JANELA_SEMANAS:-8}
       PYTHONUNBUFFERED: "1"
     ports:
       - "${DAGSTER_PORT:-3000}:3000"
     volumes:
       - analitico:/app/var
       - ./medicoes:/app/medicoes
+      # Rotina mensal de descarte do bruto (LGPD): apaga RD com mais de 6 meses.
+      - dados_brutos:/dados/brutos
     mem_limit: 768m
+    # Sem depends_on na fila de regulação: o ETL reverso tem de aguentar o
+    # destino fora do ar (retry, e a rodada seguinte reenvia a janela).
     depends_on:
       transformar:
         condition: service_completed_successfully
@@ -243,7 +258,8 @@ services:
         "--server.headless=true", "--browser.gatherUsageStats=false",
       ]
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-leitos}:${POSTGRES_PASSWORD:-leitos}@postgres:5432/${POSTGRES_DB:-leitos}
+      # Privilégio mínimo: o painel lê só os agregados de consumo (migração 0009).
+      DATABASE_URL: postgresql://painel_leitor:${PAINEL_PASSWORD:-painel}@postgres:5432/${POSTGRES_DB:-leitos}
       PYTHONUNBUFFERED: "1"
     ports:
       - "${PAINEL_PORT:-8501}:8501"
@@ -252,6 +268,47 @@ services:
       transformar:
         condition: service_completed_successfully
 
+  # ── Fila da Central de Regulação: o sistema operacional do ETL reverso ──
+  # Outro sistema, com banco próprio (SQLite no volume regulacao_data).
+  # Recebe os alertas do Dagster e guarda o andamento do regulador.
+  regulacao:
+    build: .
+    container_name: leitos_regulacao
+    profiles: ["e3"]
+    restart: unless-stopped
+    command: ["python", "-m", "regulacao"]
+    environment:
+      REGULACAO_DB: /app/var/regulacao.db
+      REGULACAO_TOKEN: ${REGULACAO_TOKEN:-troque-este-token}
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "${REGULACAO_PORT:-8600}:8600"
+    volumes:
+      - regulacao_data:/app/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8600/saude', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+
+  # ══ Perfil lgpd: descarte por prazo de retenção ═══════════════════
+  # Simula por padrão; apaga só com --executar. Ver docs/e4/02-lgpd.md.
+  #   docker compose --profile lgpd run --rm descarte --ate 2021-12
+  #   docker compose --profile lgpd run --rm descarte --ate 2021-12 --executar
+  descarte:
+    build: .
+    container_name: leitos_descarte
+    profiles: ["lgpd"]
+    restart: "no"
+    entrypoint: ["python", "-m", "governanca.descarte"]
+    command: ["--help"]
+    environment:
+      <<: *lakehouse_env
+      DIR_BRUTOS: /dados/brutos
+    volumes:
+      - dados_brutos:/dados/brutos
+
 volumes:
   postgres_data:
   dados_brutos:
@@ -259,3 +316,4 @@ volumes:
   redpanda_data:
   debezium_data:
   analitico:
+  regulacao_data:

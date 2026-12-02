@@ -25,6 +25,7 @@ DIMENSOES = (
     "dim_regiao_saude",
     "dim_cid",
     "sla",
+    "metrica_definicao",
 )
 FATOS = {
     "ocupacao_semana_regiao": "ano",
@@ -32,6 +33,11 @@ FATOS = {
     "ocupacao_semana_estabelecimento": "ano",
     "causa_semana_estabelecimento": "ano",
     "fato_internacao": "extract(year from dt_saida)",
+    "fato_internacao_analista": "ano",
+    "metrica_regiao_ano": "ano",
+    "metrica_estabelecimento_ano": "ano",
+    "metrica_causa_excesso_regiao_ano": "ano",
+    "metrica_causa_excesso_estabelecimento_ano": "ano",
 }
 
 
@@ -58,7 +64,20 @@ def publicar(anos: list[int] | None = None, substituir: bool = False) -> None:
             _mesclar(con, url, nome, coluna, anos or [])
     _gravar_freshness(con, url)
     con.close()
+    _aplicar_politicas(url)
     log.info("consumo publicado (%s)", "substituição" if substituir else f"anos {anos}")
+
+
+def _aplicar_politicas(url: str) -> None:
+    """Reaplica GRANT e RLS (migração 0009): a tabela recriada nasce sem eles.
+
+    Falha alto se a função não existir. Publicar o consumo sem o controle de
+    acesso deixaria o painel sem leitura, não com leitura demais, mas o erro
+    certo é a migração que faltou.
+    """
+    with psycopg.connect(url, autocommit=True) as pg:
+        pg.execute("SELECT acesso.aplicar_politicas()")
+    log.info("controle de acesso reaplicado ao consumo")
 
 
 def _substituir(con: duckdb.DuckDBPyConnection, nome: str) -> None:
@@ -79,11 +98,24 @@ def _mesclar(con: duckdb.DuckDBPyConnection, url: str, nome: str, coluna: str, a
     if not existe:
         _substituir(con, nome)
         return
+    no_consumo = _colunas(con, "pg.consumo", nome)
+    no_mart = _colunas(con, "marts", nome)
+    if no_consumo != no_mart:
+        # INSERT ... SELECT * casa colunas por posição: com o esquema mudado, a
+        # mescla gravaria valor na coluna errada ou falharia no meio.
+        raise RuntimeError(
+            f"consumo.{nome} tem colunas diferentes do mart ({no_consumo} × {no_mart}); "
+            "rode a publicação completa (sem anos) antes do backfill"
+        )
     with psycopg.connect(url, autocommit=True) as pg:
         pg.execute(f"DELETE FROM consumo.{nome} WHERE {coluna} = ANY(%s)", (anos,))
     con.execute(f"INSERT INTO pg.consumo.{nome} SELECT * FROM marts.{nome}")
     linhas = con.execute(f"SELECT count(*) FROM pg.consumo.{nome}").fetchone()[0]
     log.info("consumo.%-28s %10d linhas depois do ano %s", nome, linhas, anos)
+
+
+def _colunas(con: duckdb.DuckDBPyConnection, schema: str, nome: str) -> list[str]:
+    return [linha[0] for linha in con.execute(f"DESCRIBE {schema}.{nome}").fetchall()]
 
 
 def _gravar_freshness(con: duckdb.DuckDBPyConnection, url: str) -> None:

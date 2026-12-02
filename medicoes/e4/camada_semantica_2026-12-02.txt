@@ -1,0 +1,64 @@
+Camada semântica e métrica única — 2026-12-02
+Amostra versionada (DF, 01/2025), perfil e3 subido do zero em volumes novos
+(projeto Compose isolado). Decisão em docs/e4/03-camada-semantica.md.
+
+1. Antes × depois: os números não mudaram
+   Linha de base: o commit 08f3725 (antes da camada semântica), na mesma amostra.
+   Depois: com as macros de transformacao/macros/metricas.sql.
+   Comparação byte a byte (ocupação com 12 casas decimais):
+
+   igual  consumo.ocupacao_semana_regiao            28 linhas (semana, leitos, paciente-dias, ocupação, excesso, provisória)
+   igual  consumo.ocupacao_semana_estabelecimento  164 linhas
+   igual  consumo.causa_semana_regiao             1185 linhas
+   igual  consumo.causa_semana_estabelecimento    1912 linhas
+   igual  visão geral do painel antigo (SQL + pandas): 4 semanas, 0 região-semanas acima de 85%, pico 0,743842364532
+   igual  ranking de hospitais do painel antigo × consumo.metrica_estabelecimento_ano: 41 hospitais
+          (semanas acima, semanas observadas, pico)
+   igual  causas do hospital nas semanas acima do painel antigo × consumo.metrica_causa_excesso_estabelecimento_ano:
+          CNES 9040021, capítulos 10 (47), 14 (26) e SUP (97) paciente-dias
+
+   dbt build: 111 passos antes, 142 depois (5 modelos de métrica, 2 testes
+   singulares novos e os testes de coluna deles), PASS=142 ERROR=0.
+
+2. Região × hospital (teste_metrica_regiao_bate_com_hospitais)
+   28 semanas × região; leitos SUS da região = soma dos hospitais em 28 de 28.
+   Paciente-dias: região 48.136, soma dos hospitais 48.136, diferença 0.
+   Na amostra toda AIH é de hospital com leito SUS no mês. Na série completa a
+   região pode ter mais (AIH de hospital sem leito SUS no mês, verificação Q10
+   do loader); o teste admite só essa direção.
+
+3. A definição está num lugar só: limiar trocado por uma variável
+   dbt build --vars '{"limiar_ocupacao": 0.5}' e publicação, sem outra mudança:
+
+   semanas acima, ocupacao_semana_regiao               7
+   semanas acima, ocupacao_semana_estabelecimento     26
+   soma de semanas_acima_de_85, metrica_regiao_ano     7
+   soma de semanas_acima_de_85, metrica_estab._ano    26
+   linhas de metrica_causa_excesso_regiao_ano         61   (0 com 0,85)
+   metrica_definicao.formula_sql de acima_de_85       coalesce((ocupacao) > 0.5, false)
+   painel                                             "Região-semanas acima de 50%" = 7
+
+   Conferência independente (SQL direto nas tabelas semanais, região Sul):
+   causa principal Gravidez, parto e puerpério, 1.203 paciente-dias, 16,1%;
+   ocupação do período 42,5%. O painel mostrou 16,1% e 43%.
+   PASS=142 também com 0,5. Depois, rebuild com 0,85.
+
+4. Painel (streamlit.testing AppTest, sem navegador)
+   8 cenários sem exceção nem erro: {gráfico, tabela} × {todas as regiões,
+   Região de Saúde Sul, hospital 9040021 detalhado, Goiás}. Goiás mostra o
+   aviso "Não há semanas com leito SUS" (a amostra é só DF), como antes.
+   O painel não tem mais 0.85, paciente_dias / 7 nem contagem de semanas no
+   código: lê consumo.metrica_* e consumo.metrica_definicao.
+
+5. Publicação por ano (backfill)
+   orquestracao.demo_backfill: sucesso, 28 linhas de 2025.
+   publicar(anos=[2025]) com as tabelas existentes: mescla nas 10 tabelas de fato.
+   Coluna removida à mão de consumo.ocupacao_semana_regiao e publicar(anos=[2025]):
+   RuntimeError "tem colunas diferentes do mart ... rode a publicação completa";
+   o consumo ficou com as 28 linhas.
+
+6. Acesso e migração
+   governanca.demo_acesso: 22 de 22 (medicoes/e4/acesso_2026-12-02.txt).
+   alembic downgrade 0011: painel_leitor e analista perdem SELECT nas tabelas
+   novas, 0 políticas em metrica_*; upgrade head: SELECT de volta, 8 políticas.
+   Testes unitários: 52, OK.

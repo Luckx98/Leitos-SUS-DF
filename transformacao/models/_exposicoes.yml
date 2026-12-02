@@ -1,0 +1,88 @@
+version: 2
+
+# Quem consome o que o dbt constrói (E4). Os marts chegam ao Postgres pelo
+# schema consumo (transformacao/publicar.py); `papel` é o login de cada um
+# (migrações 0009 a 0013). Fecha a linhagem do lado do consumo.
+
+exposures:
+  - name: painel_ocupacao
+    label: Painel de ocupação (Streamlit)
+    type: dashboard
+    maturity: high
+    url: http://localhost:8501
+    description: >
+      Responde à pergunta de gestão: semanas acima de 85% por região de saúde e hospital, e
+      os capítulos da CID nessas semanas. Lê só as colunas da camada semântica; não calcula métrica.
+    owner:
+      name: Squad Grupo 01
+    meta:
+      papel: painel_leitor
+      codigo: painel/app.py
+    depends_on:
+      - ref('ocupacao_semana_regiao')
+      - ref('ocupacao_semana_estabelecimento')
+      - ref('metrica_regiao_ano')
+      - ref('metrica_estabelecimento_ano')
+      - ref('metrica_causa_excesso_regiao_ano')
+      - ref('metrica_causa_excesso_estabelecimento_ano')
+      - ref('metrica_definicao')
+      - ref('dim_regiao_saude')
+
+  - name: fila_regulacao
+    label: Fila da Central de Regulação (ETL reverso)
+    type: application
+    maturity: medium
+    url: http://localhost:8600
+    description: >
+      ETL reverso: o asset alertas_regulacao do Dagster empurra as semanas acima do limiar
+      das últimas 8 semanas para a fila, onde o regulador assume e encerra. Cada tentativa
+      fica em reverso.envio.
+    owner:
+      name: Squad Grupo 01
+    meta:
+      papel: etl_reverso
+      codigo: reverso/enviar.py → regulacao/
+    depends_on:
+      - ref('ocupacao_semana_regiao')
+      - ref('ocupacao_semana_estabelecimento')
+      - ref('metrica_definicao')
+      - ref('dim_regiao_saude')
+
+  - name: gestor_regional_sql
+    label: Gestor regional (SQL com recorte de linha)
+    type: analysis
+    maturity: medium
+    description: >
+      Gestor de uma região de saúde lendo os agregados por SQL. A RLS mostra só as regiões
+      dele em acesso.gestor_regiao.
+    owner:
+      name: Squad Grupo 01
+    meta:
+      papel: gestor_regional (login gestor_central)
+    depends_on:
+      - ref('ocupacao_semana_regiao')
+      - ref('causa_semana_regiao')
+      - ref('ocupacao_semana_estabelecimento')
+      - ref('causa_semana_estabelecimento')
+      - ref('metrica_regiao_ano')
+      - ref('metrica_estabelecimento_ano')
+      - ref('dim_regiao_saude')
+
+  - name: analista_sql
+    label: Analista (fato generalizado)
+    type: analysis
+    maturity: medium
+    description: >
+      Análise por AIH sem identificar ninguém: fato generalizado com k-anonimato (k = 5),
+      dimensões e o catálogo das métricas.
+    owner:
+      name: Squad Grupo 01
+    meta:
+      papel: analista
+    depends_on:
+      - ref('fato_internacao_analista')
+      - ref('dim_estabelecimento')
+      - ref('dim_semana')
+      - ref('dim_regiao_saude')
+      - ref('dim_cid')
+      - ref('metrica_definicao')

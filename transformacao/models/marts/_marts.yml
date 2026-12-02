@@ -10,6 +10,7 @@ models:
       - name: sk_estabelecimento
         tests: [not_null, unique]
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: valido_de
         tests: [not_null]
@@ -20,6 +21,7 @@ models:
               arguments:
                 values: ["E", "M", "D", "S", "F", "Z"]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - relationships:
               arguments:
@@ -30,18 +32,22 @@ models:
     description: Uma linha por semana ISO e por UF, com a marca de mês provisório daquela UF.
     columns:
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
         tests: [not_null]
 
   - name: dim_regiao_saude
     description: Uma linha por região de saúde.
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests: [not_null, unique]
       - name: nome
         tests: [not_null]
       - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
         tests: [not_null]
 
   - name: dim_cid
@@ -50,6 +56,7 @@ models:
       - name: cod_cid
         tests: [not_null, unique]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
 
   - name: fato_internacao
@@ -74,6 +81,7 @@ models:
                 to: ref('dim_cid')
                 field: cod_cid
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - relationships:
               arguments:
@@ -86,6 +94,7 @@ models:
       paciente-dia ÷ (leitos SUS cadastrados × 7). acima_de_85 responde à pergunta da E1.
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -93,22 +102,39 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: leitos_sus
+        description: "{{ doc('leitos_sus') }}"
         tests: [not_null]
       - name: acima_de_85
+        description: "{{ doc('acima_de_85') }}"
         tests: [not_null]
       - name: construida_em
+        description: "{{ doc('construida_em') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: leitos_ocupados_estimados
+        description: "{{ doc('leitos_ocupados_estimados') }}"
+      - name: ocupacao
+        description: "{{ doc('ocupacao') }}"
+      - name: provisoria
+        description: "{{ doc('provisoria') }}"
 
   - name: causa_semana_regiao
     description: >
       Uma linha por região de saúde, por semana ISO e por capítulo da CID-10,
-      com a parcela dos paciente-dias da semana.
+      com a parcela dos paciente-dias da semana. Capítulos com menos de k
+      internações somam-se no grupo suprimido (LGPD).
     columns:
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -116,10 +142,18 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
+        tests: [not_null]
+      - name: internacoes
+        description: >
+          Internações distintas (AIH) na célula. Capítulo com menos de k
+          internações é publicado só dentro do grupo suprimido (capitulo_cid = 'SUP').
         tests: [not_null]
       - name: parcela
         tests: [not_null]
@@ -130,10 +164,12 @@ models:
       Ocupação estimada = paciente-dia ÷ (leitos SUS × 7).
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: estabelecimento
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -141,22 +177,41 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
         tests: [not_null]
       - name: leitos_sus
+        description: "{{ doc('leitos_sus') }}"
         tests: [not_null]
       - name: acima_de_85
+        description: "{{ doc('acima_de_85') }}"
         tests: [not_null]
+      - name: cod_uf
+        description: "{{ doc('cod_uf') }}"
+      - name: ano
+        description: "{{ doc('ano') }}"
+      - name: leitos_ocupados_estimados
+        description: "{{ doc('leitos_ocupados_estimados') }}"
+      - name: ocupacao
+        description: "{{ doc('ocupacao') }}"
+      - name: provisoria
+        description: "{{ doc('provisoria') }}"
+      - name: construida_em
+        description: "{{ doc('construida_em') }}"
 
   - name: causa_semana_estabelecimento
     description: >
       Uma linha por estabelecimento, semana ISO e capítulo da CID-10,
-      com a parcela dos paciente-dias da semana.
+      com a parcela dos paciente-dias da semana. Capítulos com menos de k
+      internações somam-se no grupo suprimido (LGPD).
     columns:
       - name: cnes
+        description: "{{ doc('cnes') }}"
         tests: [not_null]
       - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
         tests:
           - not_null
           - relationships:
@@ -164,13 +219,57 @@ models:
                 to: ref('dim_regiao_saude')
                 field: cod_regiao_saude
       - name: semana
+        description: "{{ doc('semana') }}"
         tests: [not_null]
       - name: capitulo_cid
+        description: "{{ doc('capitulo_cid') }}"
         tests: [not_null]
       - name: paciente_dias
+        description: "{{ doc('paciente_dias') }}"
+        tests: [not_null]
+      - name: internacoes
+        description: >
+          Internações distintas (AIH) na célula. Capítulo com menos de k
+          internações é publicado só dentro do grupo suprimido (capitulo_cid = 'SUP').
         tests: [not_null]
       - name: parcela
         tests: [not_null]
+
+  - name: fato_internacao_analista
+    description: >
+      Uma linha por AIH, generalizada para o papel analista: semana da saída,
+      faixa de permanência e capítulo da CID, sem n_aih, município de residência
+      e competência. k-anonimato (k = 5) sobre semana, região, hospital, faixa e
+      capítulo; teste teste_k_anonimato_analista.
+    columns:
+      - name: semana_saida
+        tests: [not_null]
+      - name: cod_regiao_saude
+        description: "{{ doc('cod_regiao_saude') }}"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_regiao_saude')
+                field: cod_regiao_saude
+      - name: cnes
+        description: Nulo quando o hospital foi generalizado para a região (nível 2 ou 3).
+      - name: faixa_permanencia
+        description: "0, 1-3, 4-7, 8-14, 15-30 ou 31+ dias; nulo no nível 3."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["0", "1-3", "4-7", "8-14", "15-30", "31+"]
+      - name: capitulo_cid
+        description: Capítulo da CID-10, ou 'SUP' a partir do nível 1.
+        tests: [not_null]
+      - name: nivel_generalizacao
+        description: 0 = como veio; 1 = capítulo suprimido; 2 = sem hospital; 3 = sem faixa.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3]
 
   - name: sla
     description: SLA declarado da tabela de consumo ocupacao_semana_regiao.

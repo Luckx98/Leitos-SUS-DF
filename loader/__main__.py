@@ -16,6 +16,7 @@ from pathlib import Path
 
 import psycopg
 
+from governanca.retencao import rd_ja_descartados
 from loader import cnes, sih
 from loader.carga import Arquivo, carregar_arquivo
 from loader.config import DIR_AMOSTRA, DIR_REFERENCIA, Config
@@ -29,7 +30,7 @@ log = logging.getLogger("loader")
 ORDEM_FONTES = ("CNES_ST", "CNES_LT", "SIH_RD")
 PREFIXOS = {"ST": "CNES_ST", "LT": "CNES_LT", "RD": "SIH_RD"}
 PROCESSADORES = {"CNES_ST": cnes.processar_st, "CNES_LT": cnes.processar_lt, "SIH_RD": sih.processar_rd}
-_NOME_ARQUIVO = re.compile(r"^(ST|LT|RD)([A-Z]{2})(\d{2})(\d{2})\.dbc$", re.IGNORECASE)
+_NOME_ARQUIVO = re.compile(r"^(ST|LT|RD)([A-Z]{2})(\d{2})(\d{2})\.(?:dbc|dbf)$", re.IGNORECASE)
 
 
 def _interpretar(caminho: Path) -> Arquivo | None:
@@ -45,13 +46,15 @@ def _ordenar(arquivos: list[Arquivo]) -> list[Arquivo]:
 
 
 def arquivos_amostra() -> tuple[Path, list[Arquivo]]:
-    dados = [a for a in map(_interpretar, sorted(DIR_AMOSTRA.glob("*.dbc"))) if a]
+    dados = [a for a in map(_interpretar, sorted([*DIR_AMOSTRA.glob("*.dbc"), *DIR_AMOSTRA.glob("*.dbf")])) if a]
     return DIR_AMOSTRA / "TAB_SIH_recorte.zip", _ordenar(dados)
 
 
-def arquivos_completo(config: Config, ftp: ClienteFTP) -> tuple[Path, list[Arquivo]]:
+def arquivos_completo(
+    config: Config, ftp: ClienteFTP, ja_descartados: frozenset[str] = frozenset()
+) -> tuple[Path, list[Arquivo]]:
     tab_sih = ftp.baixar("TAB_SIH", "TAB_SIH.zip", config.dir_brutos / "TAB_SIH")
-    selecionados = []
+    selecionados, retidos = [], 0
     for fonte in ORDEM_FONTES:
         for nome in sorted(ftp.listar(fonte)):
             arquivo = _interpretar(Path(nome))
@@ -63,8 +66,15 @@ def arquivos_completo(config: Config, ftp: ClienteFTP) -> tuple[Path, list[Arqui
                 or (config.competencia_fim and arquivo.competencia > config.competencia_fim)
             ):
                 continue
+            # LGPD: o RD já carregado cujo bruto foi descartado não é baixado de novo.
+            if nome.upper() in ja_descartados:
+                retidos += 1
+                continue
             selecionados.append(arquivo)
     log.info("%d arquivos selecionados no FTP", len(selecionados))
+    if retidos:
+        log.info("%d arquivo(s) RD já carregados e com o bruto descartado (lgpd.descarte): não baixados",
+                 retidos)
 
     baixados = []
     for arquivo in _ordenar(selecionados):
@@ -84,12 +94,13 @@ def main() -> int:
     config = Config.do_ambiente()
     log.info("modo=%s ufs=%s", config.modo, ",".join(config.ufs))
 
+    ja_descartados = frozenset(rd_ja_descartados(config.database_url))
     ftp = ClienteFTP()
     try:
         if config.modo == "amostra":
             tab_sih, arquivos = arquivos_amostra()
         else:
-            tab_sih, arquivos = arquivos_completo(config, ftp)
+            tab_sih, arquivos = arquivos_completo(config, ftp, ja_descartados)
     finally:
         ftp.fechar()
 

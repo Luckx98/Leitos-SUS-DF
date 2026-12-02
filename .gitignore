@@ -48,6 +48,8 @@ docker-compose.override.yml
 dados/brutos/
 *.dbf
 *.part
+# O recorte sem identificadores da amostra (governanca/gerar_amostra.py) é versionado.
+!dados/amostra/*.dbf
 
 # Logs
 logs/
@@ -73,3 +75,6 @@ htmlcov/
 .coverage
 .coverage.*
 coverage.xml
+
+# Catálogo do dbt gerado por scripts/gerar_catalogo.sh (o Pages publica o do CI)
+medicoes/catalogo_dbt.html
